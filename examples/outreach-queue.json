@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "delivery": "manual",
+  "campaign": "Trail notes",
+  "channel": "x",
+  "items": [
+    {
+      "id": "offline",
+      "handle": "@demo_trails",
+      "name": "Morgan Reed",
+      "postUrl": "https://x.com/demo_trails/status/10001",
+      "postDate": "Example",
+      "topic": "Maps without cell service",
+      "originalPost": "We lost signal before the trailhead again. What do you save on your phone before heading out?",
+      "replyText": "I save the route and a wider map of the area. The wider one helped when a bridge was out and we needed a different way back."
+    },
+    {
+      "id": "journal",
+      "handle": "@demo_notebook",
+      "name": "Jules Avery",
+      "postUrl": "https://x.com/demo_notebook/status/10002",
+      "postDate": "Example",
+      "topic": "Keeping a field journal",
+      "originalPost": "I always forget the little details by the time I get home. Anyone have a trail journal habit that actually stuck?",
+      "replyText": "At every water stop I write down one thing I heard. It takes a few seconds and brings the whole walk back later."
+    }
+  ]
+}

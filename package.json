@@ -1,0 +1,35 @@
+{
+  "name": "opencode-x-outreach",
+  "version": "0.5.0",
+  "description": "Review, dictate and copy X drafts in OpenCode Desktop, with optional handoff to a pinned session",
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "test:desktop": "bun test/desktop-smoke.ts",
+    "typecheck": "tsc --noEmit -p gui"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.6.6",
+    "typescript": "^5.9.0"
+  },
+  "exports": {
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "gui",
+    "examples",
+    "install.sh"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/teslashibe/opencode-x-outreach.git"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "outreach",
+    "twitter",
+    "x"
+  ]
+}

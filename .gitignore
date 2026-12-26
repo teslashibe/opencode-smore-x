@@ -1,0 +1,8 @@
+node_modules/
+*.tsbuildinfo
+.DS_Store
+*.tgz
+.env
+.env.*
+.opencode/
+coverage/
