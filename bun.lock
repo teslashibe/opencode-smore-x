@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "opencode-x-outreach",
+      "name": "opencode-smore-x",
       "devDependencies": {
         "@opencode/plugin": "2.6.6",
         "typescript": "^5.9.0",

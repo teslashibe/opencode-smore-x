@@ -1,6 +1,6 @@
-# X Outreach for OpenCode
+# S’more X for OpenCode
 
-Open `/outreach` in OpenCode Desktop to review X posts alongside your drafts. Edit a reply, dictate a change, or skip to the next post. **Copy reply** puts the selected text on your clipboard. You decide where to paste it.
+S’more X brings your X drafts into OpenCode Desktop. Type `/outreach` to open the **Outbox** and review each post alongside your draft. Edit a reply, dictate a change, or skip to the next post. **Copy reply** puts the selected text on your clipboard. You decide where to paste it.
 
 Manual review works without a S’more account, X credentials, or a model connection. The plugin reads a local queue. It does not fetch your timeline.
 
@@ -11,14 +11,14 @@ Manual review works without a S’more account, X credentials, or a model connec
 Tested with OpenCode Desktop 2.6.6 on Apple Silicon. This plugin adds a desktop panel. The terminal client alone does not display it.
 
 ```sh
-git clone https://github.com/teslashibe/opencode-x-outreach.git
-cd opencode-x-outreach
+git clone https://github.com/teslashibe/opencode-smore-x.git
+cd opencode-smore-x
 sh install.sh
 ```
 
 Keep the checkout where you installed it. The script links its `gui` folder to `~/.config/opencode/plugins/smore-outreach` or uses `OPENCODE_CONFIG_DIR` if set. It leaves existing installations alone. The internal ID stays `smore-outreach` for compatibility. No dependency install is needed to use the plugin.
 
-Restart OpenCode Desktop and review the **X Outreach** permission prompt. OpenCode asks for workspace writes to save drafts, server writes for optional session handoffs, and microphone access for dictation. Enable the plugin if you trust it. You can type without using the microphone.
+Restart OpenCode Desktop and review the **S’more X** permission prompt. OpenCode asks for workspace writes to save drafts, server writes for optional session handoffs, and microphone access for dictation. Enable the plugin if you trust it. You can type without using the microphone.
 
 ## Try the sample outbox
 
@@ -65,7 +65,16 @@ Manual queues have no send or feedback action. Never paste access tokens, cookie
 
 ## Update or remove
 
-Run `git pull --ff-only` in the checkout and restart Desktop to update. Run `sh install.sh --uninstall` before moving or deleting the checkout. It removes only the link pointing to this copy. Your workspace files stay in place.
+If you cloned `opencode-x-outreach` from GitHub, keep that folder and run these commands inside it once.
+
+```sh
+git remote set-url origin https://github.com/teslashibe/opencode-smore-x.git
+git pull --ff-only
+```
+
+Restart OpenCode Desktop. The existing link, saved settings, drafts and `/outreach` command still work. For future updates, run `git pull --ff-only` and restart Desktop.
+
+Run `sh install.sh --uninstall` before moving or deleting the checkout. It removes only the link pointing to this copy. Your workspace files stay in place.
 
 ## Development
 

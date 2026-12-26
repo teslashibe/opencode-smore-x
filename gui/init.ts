@@ -699,13 +699,13 @@ export function setup(ctx: WindowContext) {
   })
   ctx.AddSlot({ id: "sidebar", at: "sidebar.section", order: 24, render: view => renderSidebar(view, env) })
   ctx.AddCommand({
-    id: "open", title: "Outreach: Toggle outbox", group: "Outreach", section: "session",
+    id: "open", title: "Toggle S’more X outbox", group: "S’more X", section: "session",
     bind: "alt+shift+o", slash: { name: "outreach" }, requiresSession: true,
     keywords: "outbox outreach x twitter dm reply smore camp prose",
     run: () => layout.TogglePanel("main"),
   })
   ctx.AddCommand({
-    id: "dictate", title: "Outbox: Start or stop dictation", group: "Outreach", section: "session",
+    id: "dictate", title: "Start or stop outbox dictation", group: "S’more X", section: "session",
     bind: "mod+alt+m", requiresSession: true, editable: true,
     enabled: () => layout.PanelState("main") === "visible" && state.screen === "draft" && !!current(),
     run: () => { void dictate() },

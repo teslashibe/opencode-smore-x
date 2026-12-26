@@ -10,7 +10,7 @@ case "${1:-install}" in
   --uninstall)
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$src" ]; then
       unlink "$target"
-      echo "Removed the X Outreach link. Your drafts are unchanged."
+      echo "Removed the S’more X link. Your drafts are unchanged."
     else
       echo "No link to this checkout found. Nothing changed." >&2
       exit 1
@@ -18,7 +18,7 @@ case "${1:-install}" in
     ;;
   install)
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$src" ]; then
-      echo "X Outreach is already linked. Restart OpenCode Desktop to load updates."
+      echo "S’more X is already linked. Restart OpenCode Desktop to load updates."
       exit 0
     fi
     if [ -e "$target" ] || [ -L "$target" ]; then
@@ -27,7 +27,7 @@ case "${1:-install}" in
     fi
     mkdir -p "$dir"
     ln -s "$src" "$target"
-    echo "Linked X Outreach. Keep this folder, restart OpenCode Desktop and review its permissions."
+    echo "Linked S’more X. Keep this folder, restart OpenCode Desktop and review its permissions."
     ;;
   *) echo "Usage: sh install.sh [--uninstall]" >&2; exit 2 ;;
 esac

@@ -1,6 +1,6 @@
 {
-  "name": "opencode-x-outreach",
-  "version": "0.5.0",
+  "name": "opencode-smore-x",
+  "version": "0.5.1",
   "description": "Review, dictate and copy X drafts in OpenCode Desktop, with optional handoff to a pinned session",
   "type": "module",
   "scripts": {
@@ -23,11 +23,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/teslashibe/opencode-x-outreach.git"
+    "url": "git+https://github.com/teslashibe/opencode-smore-x.git"
   },
   "keywords": [
     "opencode",
     "opencode-plugin",
+    "smore",
     "outreach",
     "twitter",
     "x"

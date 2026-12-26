@@ -3,6 +3,13 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, sy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+test("S’more X keeps the original OpenCode command and storage namespace", async () => {
+  const manifest = Bun.TOML.parse(await Bun.file(join(import.meta.dir, "../gui/plugin.toml")).text())
+  const pkg = await Bun.file(join(import.meta.dir, "../package.json")).json()
+  expect(pkg.name).toBe("opencode-smore-x")
+  expect(manifest).toMatchObject({ id: "smore-outreach", name: "S’more X", version: pkg.version })
+})
+
 test("install and uninstall affect only the link owned by this checkout", () => {
   const home = mkdtempSync(join(tmpdir(), "outbox test "))
   const config = join(home, "custom config")
