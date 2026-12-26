@@ -1,8 +1,8 @@
 # S’more X for OpenCode
 
-S’more X brings your X drafts into OpenCode Desktop. Type `/outreach` to open the **Outbox** and review each post alongside your draft. Edit a reply, dictate a change, or skip to the next post. **Copy reply** puts the selected text on your clipboard. You decide where to paste it.
+**Sending replies or DMs requires a S’more account with X connected.** In OpenCode Desktop, type `/outreach` to open the Outbox. Review each post alongside your draft, then approve the exact message you want your pinned session to send.
 
-Manual review works without a S’more account, X credentials, or a model connection. The plugin reads a local queue. It does not fetch your timeline.
+You can [try the Outbox locally](#try-the-outbox-locally) without signing in to S’more. In **Manual review** you can edit, dictate and copy drafts. The plugin reads a local file and never sends those drafts to chat or X.
 
 ![OpenCode Desktop showing an example X post, an editable reply, and the Copy reply button](docs/outbox.png)
 
@@ -18,9 +18,24 @@ sh install.sh
 
 Keep the checkout where you installed it. The script links its `gui` folder to `~/.config/opencode/plugins/smore-outreach` or uses `OPENCODE_CONFIG_DIR` if set. It leaves existing installations alone. The internal ID stays `smore-outreach` for compatibility. No dependency install is needed to use the plugin.
 
-Restart OpenCode Desktop and review the **S’more X** permission prompt. OpenCode asks for workspace writes to save drafts, server writes for optional session handoffs, and microphone access for dictation. Enable the plugin if you trust it. You can type without using the microphone.
+Restart OpenCode Desktop and review the **S’more X** permission prompt. OpenCode asks for workspace writes to save drafts, server writes to pass approvals to your pinned session, and microphone access for dictation. Enable the plugin if you trust it. You can type without using the microphone.
 
-## Try the sample outbox
+Never paste access tokens, cookies or passwords into a queue. Keep drafts, notes and session pins out of version control. Add this pattern to the workspace’s `.gitignore` before creating a real queue.
+
+```gitignore
+.opencode/outreach-*.json
+```
+
+## Send through S’more
+
+1. Connect the X account you want to send from in S’more. Use an OpenCode session with permission to send through the S’more X API. The installer does not sign you in or grant that permission.
+2. Open the workspace where your agent prepared `.opencode/outreach-queue.json` for that X account. The plugin reads this file to show posts and drafts. It does not fetch your timeline.
+3. Type `/outreach` and choose **Pin session**. Select the authorized session for this workspace.
+4. Choose **Review & send**. Check the sender, recipient, text and pinned session before confirming. **In chat** means the session received your request. Look for **Sent on X** and the delivery receipt before treating it as sent. If the result is unclear, check the pinned chat before trying again.
+
+A follow-up DM requires a delivered public reply, explicit recipient opt-in and separate confirmation. **Refine with prose-1** shares edits and notes with the pinned session and requires your team’s drafting setup.
+
+## Try the Outbox locally
 
 From the repository folder, run the following commands to create a separate workspace with two fictional posts.
 
@@ -38,30 +53,13 @@ printf 'Open this folder in OpenCode Desktop: %s\n' "$demo"
 
 The sample URLs are placeholders. Use real post links and matching author handles in your own queue.
 
-## Bring your own drafts
+### Review your own drafts locally
 
 In a local workspace, create `.opencode/outreach-queue.json` using the [example](examples/outreach-queue.json). Keep `"delivery": "manual"` and omit `sender`. Give every post a unique ID and a distinct X status URL. Include the original text and a draft reply. You can also have your agent prepare this file.
 
 > Make a manual X outbox from the posts I provide. Use the example queue format, one draft per post. Keep the original text and URLs. Write the queue only if no queue exists. Never send, schedule or approve a message.
 
 Use **Dictate** or **Command+Option+M** to edit the selected field by voice. Dictation uses OpenCode’s speech services. Press Escape to discard a recording. **Notes** are saved with the draft.
-
-Keep drafts, notes and session pins out of version control. Add this pattern to the workspace’s `.gitignore` before creating a real queue.
-
-```gitignore
-.opencode/outreach-*.json
-```
-
-## Optional S’more delivery
-
-Existing S’more teams can use their connected queue and a pinned OpenCode session. This requires a separate authorized sending integration in that session. The repository contains no X credentials or sending service.
-
-- **Pin session** chooses the one chat that receives approvals in this folder. Check the session and sender in the confirmation dialog.
-- **Review & send** asks the pinned agent to send one exact message. **In chat** means the session accepted the request. Check the delivery receipt before treating it as sent.
-- A follow-up DM requires a delivered public reply, explicit recipient opt-in and separate confirmation. If delivery is uncertain, check the pinned chat before taking further action.
-- **Refine with prose-1** shares edits and notes with the pinned session for drafting. That workflow requires the team’s drafting setup.
-
-Manual queues have no send or feedback action. Never paste access tokens, cookies or passwords into a queue.
 
 ## Update or remove
 
