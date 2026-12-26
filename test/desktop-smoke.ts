@@ -85,7 +85,7 @@ async function run() {
     const script = join(root, "events.json")
     const tree = join(root, "tree.json")
     const open = [
-      { t: 1.6, type: "paste", text: "/outreach" },
+      { t: 1.6, type: "paste", text: "/smore-x" },
       { t: 2.3, type: "tap", key: "command-builtin.smore-outreach.open" },
     ]
     const launch = async (events: object[], seconds: number) => {

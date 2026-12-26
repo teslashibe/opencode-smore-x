@@ -1,6 +1,6 @@
 # S’more X for OpenCode
 
-**Sending replies or DMs requires a S’more account with X connected.** In OpenCode Desktop, type `/outreach` to open the Outbox. Review each post alongside your draft, then approve the exact message you want your pinned session to send.
+**Sending replies or DMs requires a S’more account with X connected.** In OpenCode Desktop, type `/smore-x` to open the Outbox. Review each post alongside your draft, then approve the exact message you want your pinned session to send.
 
 You can [try the Outbox locally](#try-the-outbox-locally) without signing in to S’more. In **Manual review** you can edit, dictate and copy drafts. The plugin reads a local file and never sends those drafts to chat or X.
 
@@ -30,7 +30,7 @@ Never paste access tokens, cookies or passwords into a queue. Keep drafts, notes
 
 1. Connect the X account you want to send from in S’more. Use an OpenCode session with permission to send through the S’more X API. The installer does not sign you in or grant that permission.
 2. Open the workspace where your agent prepared `.opencode/outreach-queue.json` for that X account. The plugin reads this file to show posts and drafts. It does not fetch your timeline.
-3. Type `/outreach` and choose **Pin session**. Select the authorized session for this workspace.
+3. Type `/smore-x` and choose **Pin session**. Select the authorized session for this workspace.
 4. Choose **Review & send**. Check the sender, recipient, text and pinned session before confirming. **In chat** means the session received your request. Look for **Sent on X** and the delivery receipt before treating it as sent. If the result is unclear, check the pinned chat before trying again.
 
 A follow-up DM requires a delivered public reply, explicit recipient opt-in and separate confirmation. **Refine with prose-1** shares edits and notes with the pinned session and requires your team’s drafting setup.
@@ -47,7 +47,7 @@ printf 'Open this folder in OpenCode Desktop: %s\n' "$demo"
 ```
 
 1. Open the printed folder in OpenCode Desktop and start a local session.
-2. Type `/outreach` in the composer and select the command. You can also press **Option+Shift+O**.
+2. Type `/smore-x` in the composer and select the command. You can also press **Option+Shift+O**.
 3. Check for **Manual review** above the post. Edit the draft, then select **Copy reply**. Edits save in the workspace. Copying leaves the draft pending.
 4. Select **Outbox** to see all drafts. Choose **Skip** to set one aside. Find it under **Skipped** to restore it.
 
@@ -63,14 +63,7 @@ Use **Dictate** or **Command+Option+M** to edit the selected field by voice. Dic
 
 ## Update or remove
 
-If you cloned `opencode-x-outreach` from GitHub, keep that folder and run these commands inside it once.
-
-```sh
-git remote set-url origin https://github.com/teslashibe/opencode-smore-x.git
-git pull --ff-only
-```
-
-Restart OpenCode Desktop. The existing link, saved settings, drafts and `/outreach` command still work. For future updates, run `git pull --ff-only` and restart Desktop.
+To update, run `git pull --ff-only` in the checkout and restart OpenCode Desktop.
 
 Run `sh install.sh --uninstall` before moving or deleting the checkout. It removes only the link pointing to this copy. Your workspace files stay in place.
 

@@ -1,10 +1,10 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "smore-outreach"
 name = "S’more X"
-version = "0.5.1"
+version = "0.6.0"
 contract = "1.22"
 entry = "init.ts"
-description = "Review, dictate and copy X drafts in OpenCode Desktop, with optional handoff to a pinned session"
+description = "Review X drafts with /smore-x in OpenCode Desktop. Sending requires a S’more account with X connected"
 capabilities = ["server-write", "workspace-write", "microphone"]
 
 [[stores]]

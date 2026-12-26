@@ -76,6 +76,7 @@ async function host(raw = sample(), live = false) {
     defer: queueMicrotask,
   }
   const h = {
+    commands: [] as CommandSpec[], toggled: [] as string[],
     settings: { deviceId: "", live }, choice: "", options: [] as any[], level: signal(),
     record: recording(), cancelled: 0, connected: true,
     session: { id: "ses_1", title: "Review", serverId: "local", directory: "/one" },
@@ -109,7 +110,7 @@ async function host(raw = sample(), live = false) {
   }
   const views = new Map()
   const services = {
-    Layout: { PanelState: () => "visible" },
+    Layout: { PanelState: () => "visible", TogglePanel: (id: string) => h.toggled.push(id) },
     System: { RandomId: () => crypto.randomUUID(), CopyText: (value: string) => h.copied.push(value) },
     Sessions: { Routed: () => h.session, RoutedChanged: signal() },
     Tabs: { Open: (opts: any) => h.opened.push(opts) },
@@ -164,11 +165,22 @@ async function host(raw = sample(), live = false) {
   }
   const env = setup({
     GetService: (k: keyof typeof services) => services[k], CreateEditor: editor, CreateSignal: signal,
-    AddSlot() {}, AddCommand() {}, AddPanel(spec: any) { h.panel = spec }, Disposing: signal(),
+    AddSlot() {}, AddCommand(spec: CommandSpec) { h.commands.push(spec) }, AddPanel(spec: any) { h.panel = spec }, Disposing: signal(),
   } as any)
   await settle()
   return Object.assign(h, { env, editors: env.editors, state: env.state })
 }
+
+test("/smore-x toggles the outbox and keeps the keyboard shortcut", async () => {
+  const h = await host()
+  const commands = h.commands.filter(c => c.slash)
+  expect(commands).toHaveLength(1)
+  expect(commands[0]).toMatchObject({
+    id: "open", slash: { name: "smore-x" }, bind: "alt+shift+o", requiresSession: true,
+  })
+  commands[0].run("")
+  expect(h.toggled).toEqual(["main"])
+})
 
 test("a different active tab cannot receive approvals or edits, even with the same title", async () => {
   const h = await host()

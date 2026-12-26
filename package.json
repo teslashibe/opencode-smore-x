@@ -1,7 +1,7 @@
 {
   "name": "opencode-smore-x",
-  "version": "0.5.1",
-  "description": "Review, dictate and copy X drafts in OpenCode Desktop, with optional handoff to a pinned session",
+  "version": "0.6.0",
+  "description": "Review X drafts with /smore-x in OpenCode Desktop. Sending requires a S’more account with X connected",
   "type": "module",
   "scripts": {
     "test": "bun test",

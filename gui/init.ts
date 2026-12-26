@@ -700,7 +700,7 @@ export function setup(ctx: WindowContext) {
   ctx.AddSlot({ id: "sidebar", at: "sidebar.section", order: 24, render: view => renderSidebar(view, env) })
   ctx.AddCommand({
     id: "open", title: "Toggle S’more X outbox", group: "S’more X", section: "session",
-    bind: "alt+shift+o", slash: { name: "outreach" }, requiresSession: true,
+    bind: "alt+shift+o", slash: { name: "smore-x" }, requiresSession: true,
     keywords: "outbox outreach x twitter dm reply smore camp prose",
     run: () => layout.TogglePanel("main"),
   })
