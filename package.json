@@ -1,5 +1,5 @@
 {
-  "name": "opencode-smore-x",
+  "name": "smore-x",
   "version": "0.6.0",
   "description": "Review X drafts with /smore-x in OpenCode Desktop. Sending requires a S’more account with X connected",
   "type": "module",
@@ -23,7 +23,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/teslashibe/opencode-smore-x.git"
+    "url": "git+https://github.com/teslashibe/smore-x.git"
   },
   "keywords": [
     "opencode",
