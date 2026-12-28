@@ -11,6 +11,10 @@ owned() {
 }
 case "${1:-install}" in
   --uninstall)
+    if [ -L "$target" ] && [ "$target" -ef "$src" ] && ! owned "$target"; then
+      echo "The S’more X link is indirect. Nothing changed." >&2
+      exit 1
+    fi
     if ! owned "$target" && ! owned "$legacy"; then
       echo "No link to this checkout found. Nothing changed." >&2
       exit 1

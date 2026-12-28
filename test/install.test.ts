@@ -54,6 +54,7 @@ test("install and uninstall affect only the link owned by this checkout", () => 
     symlinkSync(gui, legacy)
     symlinkSync("smore-outreach", target)
     expect(run()).not.toBe(0)
+    expect(run("--uninstall")).not.toBe(0)
     expect(readlinkSync(legacy)).toBe(gui)
     expect(existsSync(join(target, "plugin.toml"))).toBe(true)
   } finally {
