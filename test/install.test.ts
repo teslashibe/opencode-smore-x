@@ -8,7 +8,10 @@ test("the package, source repository and Desktop plugin share the smore-x ID", a
   const pkg = await Bun.file(join(import.meta.dir, "../package.json")).json()
   expect(pkg.name).toBe("smore-x")
   expect(pkg.repository.url).toBe("git+https://github.com/teslashibe/smore-x.git")
+  expect(pkg.version).toBe("0.7.0")
   expect(manifest).toMatchObject({ id: "smore-x", name: "S’more X", version: pkg.version })
+  expect(manifest.capabilities.sort()).toEqual(["microphone", "network", "process", "secrets", "server-rpc", "workspace-write"])
+  expect(manifest.stores).toContainEqual({ name: "settings", scope: "global" })
 })
 
 test("install and uninstall affect only the link owned by this checkout", () => {
