@@ -1,16 +1,19 @@
 import { expect, mock, test } from "bun:test"
-import { approve, approved, displayStatus, feedback, issue, parseQueue, postLink, queuePath, update, visibleItems } from "../gui/queue"
-import { destinationPath } from "../gui/destination"
+import { SubmitRejected } from "../gui/api"
+import { listsPath } from "../gui/lists"
+import { applyReceipt, contextPath, displayStatus, issue, parseQueue, postLink, queuePath, update, visibleItems } from "../gui/queue"
 import { encodeWav, prepareSpeech, speechEdit } from "../gui/voice"
 
 mock.module("@opencode/plugin", () => ({ default: { defineWindow: (fn: Function) => fn } }))
-mock.module("@opencode/ui", () => ({ default: {} }))
+mock.module("@opencode/ui", () => ({ default: new Proxy({}, {
+  get: (_, kind) => (...args: unknown[]) => ({ kind, args }),
+}) }))
 const { setup } = await import("../gui/init")
 
 function sample() {
   const items = ["one", "two"].map((id, i) => ({
     id, handle: `@${id}`, postUrl: `https://x.com/${id}/status/${i + 1}`,
-    replyText: `Reply ${id}`, dmText: `Private ${id}`, mode: i ? "reply" : "both", status: "pending",
+    originalPost: `Question ${id}?`, replyText: `Reply ${id}`, dmText: `Private ${id}`, mode: i ? "reply" : "both", status: "pending",
   }))
   return JSON.stringify({ channel: "x", sender: { handle: "@from", connectionId: "c", accountId: "a" }, items })
 }
@@ -20,6 +23,7 @@ function signal() {
   return {
     Connect(fn: Function) { listeners.add(fn); return { Disconnect() { listeners.delete(fn) } } },
     Fire(...args: any[]) { listeners.forEach(fn => fn(...args)) },
+    Version: () => 1,
   }
 }
 
@@ -44,7 +48,7 @@ function recording(volume = 3200) {
 function editor() {
   let value = "", start = 0, stop = 0
   return {
-    Changed: signal(), KeyPressed: signal(), Focus() {},
+    Changed: signal(), KeyPressed: signal(), Focus() {}, Version: () => value.length,
     Text: () => value,
     SetText(s: string) { value = s; start = stop = s.length },
     SelectionUtf16: () => ({ start, stop }),
@@ -59,8 +63,9 @@ function editor() {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
+const sender = { handle: "@from", connectionId: "c", accountId: "a", userId: "123", sentRepliesCount: 0 }
 
-async function host(raw = sample(), live = false) {
+async function host(raw = sample(), live = false, signedIn = true, saved = new Map<string, any>()) {
   const timers = new Set<Function>()
   let activeTimer: Function | undefined
   globalThis.task = {
@@ -72,21 +77,22 @@ async function host(raw = sample(), live = false) {
       } }
     },
     defer: queueMicrotask,
+    wait: settle,
   }
   const h = {
-    commands: [] as CommandSpec[], toggled: [] as string[],
+    commands: [] as CommandSpec[], toggled: [] as string[], panel: undefined as any, review: undefined as any, reviewing: false, disposing: signal(),
     settings: { deviceId: "", live }, choice: "", options: [] as any[], level: signal(),
     record: recording(), cancelled: 0, connected: true,
     session: { id: "ses_1", title: "Review", serverId: "local", directory: "/one" },
-    pin: JSON.stringify({ id: "ses_1", directory: "/one", createdAt: 101, serverId: "local" }),
-    pinChanged: signal(), picked: [] as string[], opened: [] as any[], lookup: undefined as any, afterWrite: undefined as any,
-    destinations: [
-      { id: "ses_1", title: "Review", location: { directory: "/one" }, time: { created: 101 } },
-      { id: "ses_2", title: "Review", location: { directory: "/one" }, time: { created: 102 } },
-    ] as any[],
+    afterWrite: undefined as any, denied: false, context: "{}", lists: "", saved,
     files: new Map([["/one", raw], ["/two", sample()]]),
     copied: [] as string[], dialogs: [] as any[], requests: [] as any[], calls: [] as any[], selfCancellations: 0,
-    confirm: async () => true, response: undefined as any, fileChanged: signal(),
+    confirm: async () => true, fileChanged: signal(), accountChanged: signal(), binding: signedIn ? "account" : "", senders: [{ ...sender }],
+    searches: [] as any[], results: { output: { data: [] } } as any, drafts: [] as any[], fact: "One detail",
+    draftResult: { draft_id: "draft", platform: "x", type: "reply", state: "ready",
+      options: [{ body: "A draft to review.", facts: { local_check: "pass" } }] } as any,
+    response: async (): Promise<any> => ({ batch_id: "batch" }),
+    delivery: "queued", reads: [] as string[], mutateReceipt: (_receipt: any) => {},
     async tick() {
       for (const fn of [...timers]) if (timers.delete(fn)) {
         activeTimer = fn
@@ -100,6 +106,10 @@ async function host(raw = sample(), live = false) {
       this.session = { ...this.session, id: "ses_2", directory, serverId }
       services.Sessions.RoutedChanged.Fire()
     },
+    render(width = 500) {
+      const view = { Memo: (_key: string, _version: string, fn: Function) => fn() }
+      return JSON.stringify(this.panel.render(view, { width, height: 660, sessionId: this.session.id }))
+    },
     rpc: async (method: string): Promise<any> => ({
       nemotronCaptureStart: { id: "take" }, nemotronCapturePoll: { committed: "Testing", tentative: "one" },
       nemotronStop: { text: "Testing one, two." }, nemotronCancel: { ok: true },
@@ -107,49 +117,63 @@ async function host(raw = sample(), live = false) {
     }[method]),
   }
   const views = new Map()
+  const files = (path: string) => path === queuePath ? h.files.get(h.session.directory) : path === listsPath ? h.lists :
+    path === contextPath ? h.context : undefined
+  const value = (key: string, initial: any) => {
+    const changed = signal()
+    if (!saved.has(key)) saved.set(key, key === "microphone" ? h.settings : initial)
+    return { Changed: changed, Get: () => saved.get(key), Set: (val: any) => { saved.set(key, val); changed.Fire(val) } }
+  }
   const services = {
     Layout: { PanelState: () => "visible", TogglePanel: (id: string) => h.toggled.push(id) },
     System: { RandomId: () => crypto.randomUUID(), CopyText: (value: string) => h.copied.push(value) },
     Sessions: { Routed: () => h.session, RoutedChanged: signal() },
-    Tabs: { Open: (opts: any) => h.opened.push(opts) },
     Server: {
-      IsLocal: () => h.session.serverId === "local", EncodeUri: encodeURIComponent,
+      IsLocal: () => h.session.serverId === "local",
       async RpcAsync(id: string, method: string, input: object, opts: object) {
         h.calls.push({ id, method, input, opts })
         return { ok: true, json: { output: await h.rpc(method) } }
       },
-      async RequestAsync(method: string, url: string, body: any, opts: object) {
-        if (method === "GET" && /^\/api\/session(?:\/ses_\w+$|\?)/.test(url)) {
-          if (h.lookup) return h.lookup(url)
-          const data = url.startsWith("/api/session?") ? h.destinations : h.destinations.find(s => url.endsWith("/" + s.id))
-          return { ok: !!data, json: { data } }
-        }
-        h.requests.push({ method, url, body, opts, reserved: h.disk() })
-        if (typeof h.response === "function") return h.response(method, url, body)
-        if (h.response) return h.response
-        if (method !== "POST") throw Error("Unexpected request")
-        const { id, delivery, resume, ...payload } = body
-        return { ok: true, status: 200, json: {
-          data: { id, sessionID: url.split("/")[3], type: "synthetic", delivery, payload, time: { created: Date.now() } },
-        } }
-      },
+      RequestAsync() { h.requests.push("chat"); throw Error("Unexpected request to a chat") },
     },
     Workspace: {
-      async ReadFileAsync(path: string) { return { text: path === destinationPath ? h.pin : path === queuePath ? h.files.get(h.session.directory) : "{}" } },
-      async WriteFileAsync(path: string, data: string) {
-        if (path === destinationPath) { h.pin = data; h.pinChanged.Fire(); return { ok: true } }
-        if (path !== queuePath) throw Error("Unexpected write")
-        h.files.set(h.session.directory, data)
+      async ReadFileAsync(path: string) { return { text: files(path) } },
+      async StatAsync(path: string) { return { exists: !!files(path) } },
+      async WriteFileAsync(path: string, data: string, opts: any) {
+        if (h.denied || !opts?.createDirs) return { ok: false }
+        if (path === queuePath) h.files.set(h.session.directory, data)
+        else if (path === listsPath) h.lists = data
+        else throw Error("Unexpected write")
         h.afterWrite?.()
         return { ok: true }
       },
-      WatchPath: (path: string) => ({ Changed: path === destinationPath ? h.pinChanged : h.fileChanged, Close() {} }),
+      WatchPath: () => ({ Changed: h.fileChanged, Close() {} }),
     },
-    Dialog: { ConfirmAsync(d: any) { h.dialogs.push(d); return h.confirm() },
-      async SelectAsync(d: any) { h.dialogs.push(d); return h.picked.shift() } },
+    Dialog: {
+      AnyOpen: () => h.reviewing,
+      IsOpen: (id: string) => h.reviewing && id === "review",
+      Close() { h.reviewing = false },
+      Open(id: string) {
+        expect(id).toBe("review")
+        h.reviewing = true
+        const nodes: any[] = []
+        function visit(node: any) {
+          if (!node?.kind) return
+          nodes.push(node)
+          if (Array.isArray(node.args[1])) node.args[1].forEach(visit)
+        }
+        visit(h.review.render())
+        const texts = nodes.filter(node => node.kind === "text").map(node => node.args[0])
+        const button = (key: string) => nodes.find(node => node.kind === "button" && node.args[0].key === key).args[0]
+        h.dialogs.push({ texts, confirmLabel: button("confirm-send").text })
+        void h.confirm().then(ok => button(ok ? "confirm-send" : "keep-editing").onPress())
+      },
+      ConfirmAsync(d: any) { h.dialogs.push(d); return h.confirm() },
+      async PromptAsync(d: any) { h.dialogs.push(d); return h.fact },
+    },
     Store: {
       SessionValue: () => ({ Get: (id: string) => views.get(id), Set: (id: string, val: any) => views.set(id, val) }),
-      Value: () => ({ Get: () => h.settings, Set: (val: any) => { h.settings = val } }),
+      Value: value, Memory: value,
     },
     Menu: { OpenAsync: async () => h.choice },
     Audio: {
@@ -161,26 +185,97 @@ async function host(raw = sample(), live = false) {
       },
     },
   }
+  const api = {
+    accountChanged: h.accountChanged,
+    async session() { return h.binding },
+    async signIn() { return h.binding = "account" },
+    async signOut() { h.binding = "" },
+    cancel() {},
+    async connections() { return structuredClone(h.senders) },
+    async search(_binding: string, query: string, limit: number, cursor?: string, valid?: () => Promise<boolean>) {
+      if (valid && !await valid()) throw Error("Cancelled")
+      h.searches.push({ query, limit, cursor })
+      if (typeof h.results === "function") return h.results()
+      return h.results
+    },
+    async submit(account: string, body: any, valid: () => boolean | Promise<boolean>) {
+      if (!await valid() || account !== h.binding) throw new SubmitRejected("Sign in again")
+      h.requests.push({ account, body, reserved: h.disk() })
+      return h.response()
+    },
+    async receipt(_binding: string, id: string) {
+      h.reads.push(id)
+      const request = h.requests.find(r => id.endsWith(r.body.idempotency_key))
+      if (h.delivery === "missing" || !request) throw new Error("No response")
+      const receipt = {
+        batch_id: "batch", sender: { ...request.body.reviewed_sender, submitted_connection_id: request.body.connection_id },
+        rows: [{ ...request.body.rows[0], status: h.delivery, ...(h.delivery === "sent" ? { external_id: "8976" } : {}) }],
+      }
+      h.mutateReceipt(receipt)
+      return receipt
+    },
+    async draft(_binding: string, body: any, valid?: () => Promise<boolean>) {
+      if (valid && !await valid()) throw Error("Cancelled")
+      h.drafts.push(body)
+      return "draft"
+    },
+    async getDraft() { return h.draftResult },
+  }
   const env = setup({
     GetService: (k: keyof typeof services) => services[k], CreateEditor: editor, CreateSignal: signal,
-    AddSlot() {}, AddCommand(spec: CommandSpec) { h.commands.push(spec) }, AddPanel(spec: any) { h.panel = spec }, Disposing: signal(),
-  } as any)
+    AddSlot() {}, AddDialog(spec: any) { h.review = spec }, AddCommand(spec: CommandSpec) { h.commands.push(spec) },
+    AddPanel(spec: any) { h.panel = spec }, Disposing: h.disposing,
+  } as any, api)
   await settle()
   return Object.assign(h, { env, editors: env.editors, state: env.state })
 }
 
-test("/smore-x toggles the outbox and keeps the keyboard shortcut", async () => {
+test("/smore-x toggles the outbox and keeps both keyboard shortcuts", async () => {
   const h = await host()
   const commands = h.commands.filter(c => c.slash)
   expect(commands).toHaveLength(1)
   expect(commands[0]).toMatchObject({
     id: "open", slash: { name: "smore-x" }, bind: "alt+shift+o", requiresSession: true,
   })
+  expect(h.commands.find(c => c.id === "dictate")?.bind).toBe("mod+alt+m")
   commands[0].run("")
   expect(h.toggled).toEqual(["main"])
 })
 
-test("a different active tab cannot receive approvals or edits, even with the same title", async () => {
+test("the signed-out and remote views cannot submit, draft or tick", async () => {
+  const h = await host(sample(), false, false)
+  expect(h.render(330)).toContain("Sign in to S’more")
+  expect(h.render()).not.toContain("Check chat")
+  h.env.copyDraft()
+  expect(h.copied).toEqual(["Reply one"])
+  await h.env.decide("approve")
+  await h.env.draft()
+  await h.env.createList()
+  await h.env.tick()
+  expect(h.lists).toBe("")
+  expect(h.requests).toBeEmpty()
+  expect(h.searches).toBeEmpty()
+  expect(h.drafts).toBeEmpty()
+  await h.env.signIn()
+  expect(h.env.canSend()).toBe(true)
+  await h.env.signOut()
+  expect(h.env.canSend()).toBe(false)
+  h.route("/two", "remote")
+  await h.env.signIn()
+  expect(h.state.queue).toBeNull()
+  expect(h.binding).toBe("")
+})
+
+test("only an authorized exact sender can send a legacy queue", async () => {
+  for (const change of [{ handle: "@other" }, { accountId: "b" }, { connectionId: "different" }]) {
+    const h = await host()
+    Object.assign(h.senders[0], change)
+    await h.env.reload()
+    expect(h.env.canSend()).toBe(false)
+    await h.env.decide("approve")
+    expect(h.dialogs).toBeEmpty()
+    expect(h.requests).toBeEmpty()
+  }
   const h = await host()
   h.env.select("two")
   h.editors.reply.Insert(" edited")
@@ -188,124 +283,47 @@ test("a different active tab cannot receive approvals or edits, even with the sa
   await settle()
   expect(h.state.selectedId).toBe("two")
   expect(h.editors.reply.Text()).toBe("Reply two edited")
-  await h.env.openPin()
-  expect(h.opened).toEqual([{ server: "local", sessionId: "ses_1", focus: true }])
   await h.env.decide("approve")
-  await h.env.toChat("feedback")
-  expect(h.requests.map(r => r.url)).toEqual(["/api/session/ses_1/synthetic", "/api/session/ses_1/synthetic"])
-  expect(h.dialogs.every(d => d.body.includes("ses_1"))).toBe(true)
-  expect(h.disk().items[1].status).toBe("queued")
+  expect(h.requests).toHaveLength(1)
+  expect(h.requests[0].body.rows[0]).toMatchObject({ handle: "two", message: "Reply two edited" })
 })
 
-test("missing, invalid, moved, stale, archived, remote and child destinations disable every handoff", async () => {
-  for (const change of ["missing", "bad", "path", "moved", "archived", "time", "remote", "child", "gone", "offline"]) {
-    const h = await host()
-    const dest = h.destinations[0]
-    if (change === "missing") h.pin = ""
-    if (change === "bad") h.pin = "{"
-    if (change === "path") h.pin = h.pin.replace("ses_1", "ses_1/inbox")
-    if (change === "moved") dest.location.directory = "/two"
-    if (change === "archived") dest.time.archived = 999
-    if (change === "time") dest.time.created++
-    if (change === "remote") h.pin = h.pin.replace("local", "remote")
-    if (change === "child") dest.parentID = "ses_other"
-    if (change === "gone") h.destinations.shift()
-    if (change === "offline") h.lookup = () => { throw Error("Offline") }
-    h.editors.reply.Insert(" still editable")
-    await h.env.decide("approve")
-    await h.env.toChat("feedback")
-    expect(h.state.destination).toBeUndefined()
-    expect(h.disk().items[0].replyText).toBe("Reply one still editable")
-    expect(h.dialogs).toHaveLength(0)
-    expect(h.requests).toHaveLength(0)
-  }
-})
-
-test("explicit session picker paginates, validates and saves the selected identity", async () => {
+test("a legacy uncertain delivery stays locked and a blocked draft keeps its history", async () => {
   const h = await host()
-  h.pin = ""
-  h.pinChanged.Fire()
-  await settle()
-  expect(h.state.destination).toBeUndefined()
-  h.lookup = (url: string) => {
-    if (url.endsWith("/ses_2")) return { ok: true, json: { data: h.destinations[1] } }
-    expect(url).toContain("directory=%2Fone&parentID=null&archived=false")
-    return { ok: true, json: url.endsWith("cursor=a%2Bb") ? { data: [h.destinations[1]] }
-      : { data: [h.destinations[0]], cursor: { next: "a+b" } } }
-  }
-  h.picked.push("more", "ses_2")
-  await h.env.changePin()
-  expect(JSON.parse(h.pin)).toEqual({ id: "ses_2", createdAt: 102, directory: "/one", serverId: "local" })
-  await h.env.decide("approve")
-  expect(h.requests[0].url).toBe("/api/session/ses_2/synthetic")
-})
-
-test("pin changes during confirmation or after reservation never redirect a handoff", async () => {
-  for (const change of ["pin", "archived", "reserved", "feedback"]) {
-    const h = await host()
-    const replace = () => { h.pin = h.pin.replace("ses_1", "ses_2").replace("101", "102") }
-    if (change === "reserved") h.afterWrite = replace
-    if (change === "feedback") h.editors.reply.Insert(" edited")
-    h.confirm = async () => {
-      if (change === "archived") h.destinations[0].time.archived = 777
-      else if (change !== "reserved") replace()
-      return true
-    }
-    await h.env.toChat(change === "feedback" ? "feedback" : "send")
-    expect(h.requests).toHaveLength(0)
-    expect(h.disk().items[0].status).toBe("pending")
-    expect(h.disk().items[0].handoffId).toBeUndefined()
-    expect(h.state.receipt?.kind).toBe("warning")
-  }
-})
-
-test("a blocked handoff stays distinct from an untouched draft until revised or explicitly reapproved", async () => {
-  const h = await host()
-  h.change(q => q.items[0].handoffId = "msg_outreachblocked")
+  h.change(q => {
+    q.items[0].status = "queued"
+    q.items[1].handoffId = "msg_blocked"
+  })
   await h.env.reload()
-  const items = h.state.queue!.items
-  expect(visibleItems(items, "blocked").map(i => i.id)).toEqual(["one"])
-  expect(visibleItems(items, "pending").map(i => i.id)).toEqual(["two"])
   h.env.select("one")
+  await h.env.decide("approve")
+  expect(update(h.state.queue!.items[0], "reply", "again")).toBe(false)
+  expect(h.requests).toBeEmpty()
+  h.env.select("two")
+  expect(displayStatus(h.state.queue!.items[1])).toBe("blocked")
   h.env.field("notes")
   h.editors.notes.Insert("No retry")
   await h.tick()
-  expect(displayStatus(h.disk().items[0])).toBe("blocked")
+  expect(displayStatus(h.disk().items[1])).toBe("blocked")
   h.env.field("reply")
-  h.response = { ok: false, status: 403 }
-  await h.env.decide("approve")
-  expect(h.disk().items[0].handoffId).toBe("msg_outreachblocked")
   h.editors.reply.Insert(" updated")
   await h.tick()
-  expect(displayStatus(h.disk().items[0])).toBe("pending")
-  expect(h.disk().items[0].previousHandoffs).toEqual([{ id: "msg_outreachblocked", mode: "reply", text: "Reply one", status: "pending" }])
+  expect(displayStatus(h.disk().items[1])).toBe("pending")
+  expect(h.disk().items[1].previousHandoffs).toEqual([{ id: "msg_blocked", mode: "reply", text: "Reply two", status: "pending" }])
 })
 
-test("editing in the Blocked filter keeps the editor and the revised recipient visible", async () => {
-  const h = await host()
-  h.change(q => q.items.forEach((item: any) => { item.handoffId = `msg_${item.id}` }))
-  await h.env.reload()
-  h.env.filter("blocked")
-  h.env.select("two")
-  h.editors.reply.Insert(" changed")
-  expect(h.state.selectedId).toBe("two")
-  expect(h.state.filter).toBe("all")
-  expect(h.editors.reply.Text()).toBe("Reply two changed")
-  await h.tick()
-  expect(visibleItems(h.disk().items, "blocked").map(i => i.id)).toEqual(["one"])
-  expect(h.requests).toHaveLength(0)
-})
-
-test("legacy dual approval is dropped; editing invalidates an approval and preserves feedback", () => {
+test("legacy dual approval is dropped, an edit invalidates approval and safety checks remain", () => {
   const q = parseQueue(sample()), item = q.items[0]
   expect(item.mode).toBe("reply")
-  expect(approve(q, item, "reply")).toBe(true)
-  expect(approved(q)).toHaveLength(1)
+  item.status = "approved"
+  item.approvedText = JSON.stringify(["@from", "c", "a", item.id, item.postUrl, item.handle, "reply", item.replyText, ""])
+  expect(parseQueue(JSON.stringify(q)).items[0].status).toBe("approved")
   update(item, "reply", "New wording")
   expect(item.status).toBe("pending")
-  expect(approved(q)).toHaveLength(0)
-  expect(feedback([item]).diffs[0]).toMatchObject({ before: "Reply one", after: "New wording" })
-  item.replyText = "👋".repeat(141)
+  expect(item.approvedText).toBeUndefined()
+  item.replyText = "👋".repeat(140)
+  expect(issue(item, "reply")).toBe("")
+  item.replyText += "!"
   expect(issue(item, "reply")).toContain("Shorten")
   item.replyText = "See https://example.org"
   expect(issue(item, "reply")).toContain("links")
@@ -315,42 +333,46 @@ test("legacy dual approval is dropped; editing invalidates an approval and prese
   expect(() => parseQueue(JSON.stringify(q))).toThrow()
 })
 
-test("one exact message per confirmation, reserved before POST, never a DM or another recipient", async () => {
+test("confirming one exact public reply saves a key before POST and counts only a verified delivery", async () => {
   const h = await host()
   h.editors.reply.Insert(" ✨")
+  h.editors.notes.Insert("My note")
   await Promise.all([h.env.decide("approve"), h.env.decide("approve")])
-  await settle()
   expect(h.requests).toHaveLength(1)
-  const { method, url, body, opts, reserved } = h.requests[0]
-  expect([method, url, opts]).toEqual(["POST", "/api/session/ses_1/synthetic", { server: "local", directory: "/one", timeout: 10 }])
-  expect(body).toMatchObject({ delivery: "steer", resume: true, description: "Approved X reply to @one",
-    metadata: { source: "smore-x", kind: "reply" } })
-  expect(body.description).not.toContain("Reply one")
-  expect(body.text).toContain(body.id)
-  expect(body.text).toContain("can_send")
-  expect(reserved.items[0]).toMatchObject({ handoffId: body.id, status: "checking" })
-  expect(h.dialogs[0].body).toContain("Reply one ✨")
-  expect(h.dialogs[0].body).toContain("Review")
-  const payload = JSON.parse(body.text.split("\n\n").at(-1))
-  expect(payload.items).toHaveLength(1)
-  expect(payload.items[0]).toMatchObject({ handle: "@one", replyText: "Reply one ✨", mode: "reply" })
-  expect(body.text).not.toContain("Private")
-  expect(h.disk().items[0].status).toBe("queued")
-  expect(h.state.selectedId).toBe("two")
-  expect(h.state.receipt).toMatchObject({ kind: "success", text: "@one · Approval posted to “Review”" })
+  const { body, reserved } = h.requests[0]
+  expect(h.dialogs[0].texts.slice(0, 4)).toEqual(["Send public reply to @one?", "From @from", "https://x.com/one/status/1", "Reply one ✨"])
+  expect(h.dialogs[0].texts).toContain("My note")
+  expect(h.dialogs[0].confirmLabel).toBe("Send & learn")
+  expect(body.reviewed_sender).toEqual({ handle: "from", x_user_id: "123" })
+  expect(body.connection_id).toBe("c")
+  expect(body.rows).toEqual([{ action: "reply", row_id: "1", handle: "one", reply_url: "https://x.com/one/status/1", message: "Reply one ✨" }])
+  expect(body.voice_confirmation).toEqual({ row_id: "1", final_reply_text: "Reply one ✨", sender_user_id: "123",
+    confirmed: true, learn: true, notes: "My note", thread_context: "" })
+  expect(JSON.stringify(body)).not.toContain("Private")
+  expect(reserved.items[0]).toMatchObject({ send: { key: body.idempotency_key, mode: "reply" }, status: "checking" })
+  expect(h.reads).toEqual([`key:123:${body.idempotency_key}`])
+  expect(h.state.sender?.sentRepliesCount).toBe(0)
+  expect(h.disk().items[0].status).toBe("checking")
+  h.delivery = "sent"
+  h.senders[0].sentRepliesCount = 1
+  await h.tick()
+  expect(h.state.sender?.sentRepliesCount).toBe(1)
+  expect(h.disk().items[0]).toMatchObject({ batchId: "batch", status: "sent", replyUrl: "https://x.com/i/web/status/8976" })
+  expect(h.state.receipt?.kind).toBe("success")
   h.env.dismissReceipt()
   expect(h.state.receipt).toBeUndefined()
-  h.env.select("one")
   await h.env.decide("approve")
+  await h.env.checkDelivery()
   expect(h.requests).toHaveLength(1)
+  expect(h.reads).toHaveLength(2)
   h.env.select("two")
   await h.env.decide("approve")
   expect(h.requests).toHaveLength(2)
-  expect(h.requests[1].body.text).not.toContain("Reply one")
-  expect(h.requests[1].body.id).not.toBe(body.id)
+  expect(h.requests[1].body.idempotency_key).not.toBe(body.idempotency_key)
+  expect(JSON.stringify(h.requests[1].body)).not.toContain("Reply one")
 })
 
-test("a completed autosave after typing or dictation leaves approval usable", async () => {
+test("a completed autosave after typing or dictation leaves review usable", async () => {
   for (const dictate of [false, true]) {
     const h = await host()
     h.editors.reply.SelectAll()
@@ -364,18 +386,17 @@ test("a completed autosave after typing or dictation leaves approval usable", as
     expect(h.disk().items[0].replyText).toBe(expected)
     expect(h.state.dirty).toBe(false)
     expect(h.requests).toHaveLength(0)
+    h.fileChanged.Fire()
     await h.env.decide("approve")
-    expect(h.dialogs[0]).toMatchObject({ confirmLabel: "Approve & send" })
-    expect(h.dialogs[0].body).toStartWith(expected + "\n\n")
+    expect(h.dialogs[0].texts[3]).toBe(expected)
     expect(h.requests).toHaveLength(1)
-    expect(h.requests[0].body.text).toContain(expected)
+    expect(h.requests[0].body.rows[0].message).toBe(expected)
     expect(h.state.busy).toBe(false)
-    expect(h.state.receipt?.kind).toBe("success")
   }
 })
 
-test("cancel, changed draft, or changed session never posts", async () => {
-  for (const change of ["cancel", "disk", "recipient", "sender", "route", "editor"]) {
+test("cancellation, failed reservation, changed draft, sender, learning, route or saved key never posts", async () => {
+  for (const change of ["cancel", "disk", "recipient", "sender", "route", "editor", "settings", "refused", "saved key", "account"]) {
     const h = await host()
     h.confirm = async () => {
       if (change === "disk") h.change(q => q.items[0].replyText = "Revised elsewhere")
@@ -383,96 +404,125 @@ test("cancel, changed draft, or changed session never posts", async () => {
       if (change === "sender") h.change(q => q.sender.accountId = "different")
       if (change === "editor") h.editors.reply.Insert(" later edit")
       if (change === "route") h.route("/one")
+      if (change === "settings") h.saved.set("settings", { ...h.state.settings, learning: false })
+      if (change === "refused") h.denied = true
+      if (change === "saved key") h.afterWrite = () => h.change(q => q.items[0].send.key = "changed")
+      if (change === "account") h.binding = "other"
       return change !== "cancel"
     }
     await h.env.decide("approve")
     expect(h.requests).toHaveLength(0)
-    expect(h.disk().items[0].status).toBe("pending")
-    expect(h.state.receipt).toBeUndefined()
-    if (change !== "cancel" && change !== "route") expect(h.state.error).toContain("changed")
+    expect(h.reads).toHaveLength(0)
+    if (change !== "saved key") expect(h.disk().items[0].status).toBe("pending")
+    if (["disk", "recipient", "sender", "editor", "settings", "saved key"].includes(change)) expect(h.state.error).toContain("changed")
   }
 })
 
-test("immediate review during an autosave notification never loses the click or changes the selected recipient", async () => {
+test("concurrent delivery of another message is retained during confirmation", async () => {
   const h = await host()
-  h.editors.reply.Insert(" after edit")
-  await h.tick()
-  h.fileChanged.Fire()
-  expect(h.state.loading).toBe(false)
-  await h.env.decide("approve")
-  await settle()
-  expect(h.dialogs).toHaveLength(1)
-  expect(h.requests).toHaveLength(1)
-  expect(h.requests[0].body.text).toContain("Reply one after edit")
-  expect(h.state.selectedId).toBe("two")
-})
-
-test("a previous delivery update while confirming another recipient leaves both messages intact", async () => {
-  const h = await host()
-  await h.env.decide("approve")
-  await settle()
+  h.env.select("two")
   h.confirm = async () => {
     h.change(q => q.items[0].status = "sent")
     return true
   }
   await h.env.decide("approve")
   expect(h.state.error).toBe("")
-  expect(h.requests).toHaveLength(2)
-  expect(h.requests[1].body.text).toContain("Reply two")
-  expect(h.disk().items.map((i: any) => i.status)).toEqual(["sent", "queued"])
+  expect(h.requests[0].body.rows[0].message).toBe("Reply two")
+  expect(h.disk().items.map((i: any) => i.status)).toEqual(["sent", "checking"])
 })
 
-test("an early agent delivery report takes precedence over the chat receipt", async () => {
-  const h = await host()
-  h.response = (_method: string, _path: string, body: any) => {
-    h.change(q => q.items[0].status = "sent")
-    return { ok: true, json: { data: { id: body.id, sessionID: h.session.id, type: "synthetic", payload: body } } }
-  }
-  await h.env.decide("approve")
-  await settle()
-  expect(h.disk().items[0].status).toBe("sent")
-  expect(h.state.queue?.items[0].status).toBe("sent")
-  expect(h.state.selectedId).toBe("two")
-  expect(h.state.receipt?.kind).toBe("success")
-})
-
-test("ambiguous handoff stays locked, a rejected request returns to draft", async () => {
-  for (const response of [{ ok: false, status: 0 }, { ok: true, json: {} }, { ok: false, status: 409 }, { ok: false, status: 403 }]) {
+test("uncertain delivery stays locked across reloads; the client only reads by the original key", async () => {
+  for (const delivery of ["missing", "send_unknown", "queued", "sending"]) {
     const h = await host()
-    h.response = response
+    h.delivery = delivery
+    h.response = async () => { throw Error("Connection lost") }
     await h.env.decide("approve")
-    await settle()
+    const key = h.requests[0].body.idempotency_key
     expect(h.state.receipt?.kind).toBe("warning")
-    expect(h.state.receipt?.text).toContain(response.status === 403 ? "declined" : "Couldn’t verify")
-    expect(h.disk().items[0].status).toBe(response.status === 403 ? "pending" : "checking")
-    if (response.status !== 403) {
-      await h.env.decide("approve")
-      expect(h.requests.map(r => r.method)).toEqual(["POST", "GET", "GET"])
-    } else expect(h.requests).toHaveLength(1)
+    await h.env.reload()
+    await h.env.decide("approve")
+    h.env.decide("restore")
+    h.editors.reply.Insert(" change")
+    await h.tick()
+    expect(h.disk().items[0]).toMatchObject({ status: "checking", replyText: "Reply one", send: { key } })
+    expect(h.state.sender?.sentRepliesCount).toBe(0)
+    h.delivery = "sent"
+    await h.env.checkDelivery()
+    expect(h.reads.length).toBeGreaterThan(1)
+    expect(new Set(h.reads)).toEqual(new Set([`key:123:${key}`]))
+    expect(h.requests).toHaveLength(1)
+    expect(h.disk().items[0].status).toBe("sent")
+    expect(h.state.sender?.sentRepliesCount).toBe(0)
   }
 })
 
-test("lost acknowledgments are reconciled against the exact session, message and text without a second POST", async () => {
-  for (const source of ["inbox", "history", "wrong text", "wrong session", "wrong ID", "wrong type", "inbox failure"]) {
+test("a receipt must identify the exact actor, sender, batch, target, action, text and external ID", async () => {
+  const h = await host()
+  await h.env.decide("approve")
+  h.delivery = "sent"
+  for (const mutate of [
+    (r: any) => r.sender.x_user_id = "456", (r: any) => r.sender.handle = "other",
+    (r: any) => r.sender.submitted_connection_id = "other", (r: any) => r.batch_id = "other",
+    (r: any) => r.rows.push(r.rows[0]), (r: any) => r.rows[0].row_id = "2", (r: any) => r.rows[0].action = "dm",
+    (r: any) => r.rows[0].message += "?", (r: any) => r.rows[0].reply_url += "1",
+    (r: any) => r.rows[0].handle = "other", (r: any) => r.rows[0].external_id = "unknown",
+  ]) {
+    h.mutateReceipt = mutate
+    await h.env.checkDelivery()
+    expect(h.disk().items[0].status).toBe("checking")
+    expect(h.state.sender?.sentRepliesCount).toBe(0)
+  }
+  expect(applyReceipt(h.disk().items[0], null)).toBe("unknown")
+  expect(h.requests).toHaveLength(1)
+})
+
+test("receipt polling is bounded to the submitting window and cannot be restarted by a file or account change", async () => {
+  const h = await host()
+  await h.env.decide("approve")
+  expect(h.dialogs[0].texts.at(-1)).toContain("8 automatic delivery checks")
+  for (let i = 0; i < 10; i++) await h.tick()
+  expect(h.reads).toHaveLength(8)
+  await h.env.reload()
+  await h.tick()
+  expect(h.reads).toHaveLength(8)
+  const other = await host(h.files.get("/one"), false, true, h.saved)
+  await other.tick()
+  expect(other.reads).toBeEmpty()
+  other.env.select("one")
+  await other.env.checkDelivery()
+  await other.tick()
+  expect(other.reads).toHaveLength(1)
+  expect(other.requests).toBeEmpty()
+  expect(other.disk().items[0].status).toBe("checking")
+  const switched = await host()
+  switched.response = async () => {
+    switched.binding = "different"
+    switched.accountChanged.Fire()
+    await settle()
+    throw Error("No response")
+  }
+  await switched.env.decide("approve")
+  await switched.tick()
+  expect(switched.requests).toHaveLength(1)
+  expect(switched.reads).toBeEmpty()
+  expect(switched.disk().items[0].status).toBe("checking")
+})
+
+test("a definite rejection or failed receipt requires fresh review; no automatic retry", async () => {
+  for (const result of ["failed", "cancelled", "rejected"]) {
     const h = await host()
-    h.response = (method: string, path: string) => {
-      const { id, text, description } = h.requests[0].body
-      if (method === "POST") throw Error("Connection lost")
-      if (path.endsWith("/inbox")) {
-        if (source === "inbox failure") throw Error("Inbox temporarily unavailable")
-        const data = [{ id, type: "synthetic", sessionID: source === "inbox" ? "ses_1" : "ses_2", payload: { text, description } }]
-        return { ok: true, json: { data } }
-      }
-      if (path !== `/api/session/ses_1/message/${id}`) throw Error("Unexpected path")
-      return { ok: true, json: { data: { id: source === "wrong ID" ? "msg_other" : id,
-        type: source === "wrong type" ? "user" : "synthetic", description, text: source === "wrong text" ? "other" : text,
-        ...(source === "wrong session" ? { sessionID: "ses_2" } : {}) } } }
-    }
+    h.delivery = result
+    if (result === "rejected") h.response = async () => { throw new SubmitRejected("Rejected") }
     await h.env.decide("approve")
-    const verified = ["inbox", "history", "inbox failure"].includes(source)
-    expect(h.state.receipt?.kind).toBe(verified ? "success" : "warning")
-    expect(h.disk().items[0].status).toBe(verified ? "queued" : "checking")
-    expect(h.requests.map(r => r.method)).toEqual(source === "inbox" ? ["POST", "GET"] : ["POST", "GET", "GET"])
+    await h.tick()
+    expect(h.state.receipt?.kind).toBe("warning")
+    expect(h.requests).toHaveLength(1)
+    expect(h.disk().items[0].status).toBe("pending")
+    expect(h.disk().items[0].send).toBeUndefined()
+    expect(h.state.sender?.sentRepliesCount).toBe(0)
+    await h.env.decide("approve")
+    expect(h.dialogs).toHaveLength(2)
+    expect(h.requests[1].body.idempotency_key).not.toBe(h.requests[0].body.idempotency_key)
   }
 })
 
@@ -504,24 +554,247 @@ test("a follow-up retains the public receipt and batch and counts DM code points
   expect(issue(item, "dm")).toContain("4,000")
 })
 
-test("DM needs a delivered reply, recorded opt-in, and a separate confirmation", async () => {
+test("DM needs a delivered reply, recorded opt-in and separate confirmation; it never includes learning data", async () => {
   const h = await host()
   h.env.field("dm")
   await h.env.consent()
   await h.env.decide("approve")
   expect(h.dialogs).toHaveLength(0)
-  h.change(q => q.items[0].status = "sent")
-  await h.env.reload()
+  h.env.field("reply")
+  h.delivery = "sent"
   await h.env.decide("approve")
-  expect(h.requests).toHaveLength(0)
+  h.env.field("dm")
+  await h.env.decide("approve")
+  expect(h.requests).toHaveLength(1)
   await h.env.consent()
-  expect(h.requests).toHaveLength(0)
+  expect(h.requests).toHaveLength(1)
   await h.env.decide("approve")
-  expect(h.dialogs).toHaveLength(2)
-  expect(h.requests[0].body.text).toContain("Private one")
-  expect(h.requests[0].body.description).toBe("Approved X DM to @one")
-  expect(h.requests[0].body.text).not.toContain("Reply one")
-  expect(h.disk().items[0]).toMatchObject({ status: "sent", dmStatus: "queued" })
+  expect(h.dialogs).toHaveLength(3)
+  expect(h.requests[1].body.rows).toEqual([{ action: "dm", message: "Private one", row_id: "1", handle: "one" }])
+  expect(h.requests[1].body.reviewed_sender).toEqual({ x_user_id: "123", handle: "from" })
+  expect(h.requests[1].body.voice_confirmation).toBeUndefined()
+  expect(h.disk().items[0]).toMatchObject({ status: "sent", dmStatus: "sent", replyUrl: "https://x.com/i/web/status/8976" })
+  expect(h.disk().items[0].previousHandoffs[0].id).toBe(h.requests[0].body.idempotency_key)
+})
+
+test("the full DM and sender stay visible for review and dismissal defeats a late confirmation", async () => {
+  const h = await host()
+  h.change(q => Object.assign(q.items[0], { status: "sent", mode: "dm", optedInAt: "2026-12-25T10:00:00Z",
+    dmText: "🦦".repeat(4000), notes: "Excluded" }))
+  await h.env.reload()
+  h.env.select("one", "dm")
+  h.confirm = async () => { h.review.onDismiss(); return true }
+  await h.env.decide("approve")
+  expect(h.dialogs[0].texts.slice(0, 4)).toEqual(["Send DM to @one?", "From @from", "https://x.com/one/status/1", "🦦".repeat(4000)])
+  expect(h.dialogs[0].texts).not.toContain("Excluded")
+  expect(h.requests).toBeEmpty()
+  expect(h.disk().items[0].send).toBeUndefined()
+})
+
+test("settings persist, validate whole numbers and turn off learning without disabling replies", async () => {
+  const h = await host()
+  expect(h.state.settings).toEqual({ learning: true, threshold: 100, maxPostsPerTick: 25, cadence: "off" })
+  h.env.screen("settings")
+  expect(h.render()).toContain("Settings")
+  for (const [threshold, count] of [["0", "1"], ["1", "101"], ["-1", "2"], ["a", "1"], ["1", "1.5"], ["1", "0"]]) {
+    h.editors.threshold.SetText(threshold)
+    h.editors.maxPostsPerTick.SetText(count)
+    h.env.saveSettings()
+    expect(h.state.formError).not.toBe("")
+    expect(h.state.settings.threshold).toBe(100)
+  }
+  h.editors.threshold.SetText("1")
+  h.editors.maxPostsPerTick.SetText("100")
+  h.env.toggleSetting("cadence")
+  h.env.toggleSetting("learning")
+  h.env.saveSettings()
+  const next = await host(sample(), false, true, h.saved)
+  expect(next.state.settings).toEqual({ threshold: 1, maxPostsPerTick: 100, cadence: "hourly", learning: false })
+  next.editors.notes.Insert("Private")
+  await next.env.decide("approve")
+  expect(next.dialogs[0].confirmLabel).toBe("Send now")
+  expect(next.requests[0].body).not.toHaveProperty("voice_confirmation")
+  expect(JSON.stringify(next.requests[0].body)).not.toContain("Private")
+})
+
+test("prose-1 is an explicit, threshold-gated draft with the sender’s server count and no private notes", async () => {
+  const h = await host()
+  h.change(q => q.items[0].replyText = "")
+  h.senders[0].sentRepliesCount = 99
+  await h.env.reload()
+  h.editors.notes.Insert("Private note")
+  await h.env.draft()
+  expect(h.drafts).toBeEmpty()
+  h.senders[0].sentRepliesCount = 100
+  await h.env.reload()
+  expect(h.render()).toContain("Draft with prose-1")
+  expect(h.editors.reply.Text()).toBe("")
+  expect(h.drafts).toBeEmpty()
+  await h.env.draft()
+  expect(h.drafts[0]).toMatchObject({ model: "prose-1", platform: "x", type: "reply", sender_user_id: "123",
+    learning_threshold: 100, thread: [{ from: "one", body: "Question one?" }], facts: ["One detail"] })
+  expect(JSON.stringify(h.drafts[0])).not.toContain("Private")
+  expect(h.disk().items[0]).toMatchObject({ status: "pending", replyText: "A draft to review." })
+  expect(h.state.sender?.sentRepliesCount).toBe(100)
+  expect(h.requests).toBeEmpty()
+  await h.env.draft()
+  expect(h.drafts).toHaveLength(1)
+})
+
+test("list setup from an empty folder, a metered tick, manual edits and concurrent file changes", async () => {
+  const h = await host("")
+  expect(h.render()).toContain("Lists")
+  h.env.toggleSheet()
+  h.editors.name.SetText("Research")
+  h.editors.queries.SetText("new releases")
+  await h.env.createList()
+  expect(JSON.parse(h.lists).lists[0]).toMatchObject({ name: "Research", queries: ["new releases"], cadence: "off" })
+  expect(h.searches).toBeEmpty()
+  const post = { id: "1770000000000000001", author: { userName: "one", name: "One" }, text: "One",
+    createdAt: "2026-02-01T10:00:00Z", url: "https://x.com/one/status/1770000000000000001" }
+  h.results = { output: { data: [post] } }
+  await h.env.tick()
+  expect(h.searches).toHaveLength(1)
+  expect(h.searches[0]).toMatchObject({ query: "new releases", limit: 25 })
+  expect(h.disk().items).toHaveLength(1)
+  expect(h.disk().items[0]).toMatchObject({ replyText: "", status: "pending" })
+  expect(JSON.parse(h.lists).lists[0].lastTickedAt).toBeTruthy()
+  h.env.select(h.disk().items[0].id)
+  expect(h.editors.reply.Text()).toBe("")
+  h.editors.reply.Insert("My take")
+  h.results = () => {
+    h.change(q => { q.items[0].notes = "Edited elsewhere" })
+    return { output: { data: [post, { ...post, id: "1770000000000000002", url: post.url.slice(0, -1) + "2" }] } }
+  }
+  await h.env.tick()
+  expect(h.disk().items).toHaveLength(2)
+  expect(h.disk().items[0]).toMatchObject({ replyText: "My take", notes: "Edited elsewhere" })
+  expect(h.requests).toBeEmpty()
+})
+
+test("workspace files cannot opt into spending; an interrupted paid tick pauses the schedule", async () => {
+  const h = await host()
+  h.lists = JSON.stringify({ schemaVersion: 1, lists: [{ id: "a", name: "Research", queries: ["posts"], cadence: "hourly" }] })
+  await h.env.reload()
+  await h.tick()
+  expect(h.searches).toBeEmpty()
+  expect(h.state.autoEnabled).toBe(false)
+  h.confirm = async () => false
+  await h.env.toggleAuto()
+  expect(h.state.autoEnabled).toBe(false)
+  h.confirm = async () => true
+  await h.env.toggleAuto()
+  expect(h.state.autoEnabled).toBe(true)
+  h.results = () => { throw Error("Unknown cost") }
+  await h.tick()
+  expect(h.searches).toHaveLength(1)
+  expect(h.state.autoEnabled).toBe(false)
+  await h.tick()
+  await h.env.reload()
+  await h.tick()
+  expect(h.searches).toHaveLength(1)
+  expect(JSON.parse(h.lists).lists[0].lastTickedAt).toBeUndefined()
+  expect(h.files.get("/one")).toBe(sample())
+})
+
+test("a changed query, folder or account cannot reuse hourly tick permission", async () => {
+  const h = await host()
+  h.env.toggleSheet()
+  h.editors.name.SetText("My list")
+  h.editors.queries.SetText("lighting")
+  h.env.toggleCadence()
+  await h.env.createList()
+  expect(h.state.autoEnabled).toBe(true)
+  await h.tick()
+  await h.tick()
+  expect(h.searches).toHaveLength(1)
+  const saved = h.lists
+  const earlier = JSON.parse(saved)
+  delete earlier.lists[0].lastTickedAt
+  h.lists = JSON.stringify(earlier)
+  await h.env.reload()
+  await h.tick()
+  expect(h.state.autoEnabled).toBe(false)
+  expect(h.searches).toHaveLength(1)
+  h.lists = saved.replace("lighting", "sound")
+  await h.env.reload()
+  expect(h.state.autoEnabled).toBe(false)
+  h.lists = saved
+  h.binding = "other"
+  await h.env.reload()
+  expect(h.state.autoEnabled).toBe(false)
+  h.binding = "account"
+  h.route("/two")
+  await settle()
+  expect(h.state.autoEnabled).toBe(false)
+  h.disposing.Fire()
+  await h.tick()
+  expect(h.searches).toHaveLength(1)
+})
+
+test("changing accounts during list approval or a paid search cannot authorize a list or write the results", async () => {
+  for (const stage of ["approval", "results"]) {
+    const h = await host("")
+    const changeAccount = async () => {
+      h.binding = "other"
+      h.accountChanged.Fire()
+      await settle()
+    }
+    h.editors.name.SetText("Research")
+    h.editors.queries.SetText("first\nsecond")
+    h.env.toggleCadence()
+    if (stage === "approval") h.confirm = async () => { await changeAccount(); return true }
+    await h.env.createList()
+    const previous = h.lists
+    h.results = async () => { await changeAccount(); return { output: { data: [] } } }
+    await h.tick()
+    await h.tick()
+    expect(h.searches).toHaveLength(stage === "approval" ? 0 : 1)
+    if (stage === "approval") expect(h.lists).toBe("")
+    expect(h.lists).toBe(previous)
+    expect(h.files.get("/one")).toBe("")
+    expect(h.state.autoEnabled).toBe(false)
+    expect(h.saved.get("hourly")).toBeEmpty()
+  }
+})
+
+test("two windows cannot buy the same tick, and stopping hourly updates cancels the next page", async () => {
+  const h = await host("")
+  h.editors.name.SetText("Research")
+  h.editors.queries.SetText("first\nsecond")
+  h.env.toggleCadence()
+  await h.env.createList()
+  const sibling = await host("", false, true, h.saved)
+  sibling.lists = h.lists
+  await sibling.env.reload()
+  expect(sibling.state.autoEnabled).toBe(true)
+  h.results = async () => {
+    await sibling.env.tick()
+    await sibling.env.reload()
+    await sibling.env.signOut()
+    return { output: { data: [] } }
+  }
+  await h.env.tick()
+  expect(sibling.searches).toBeEmpty()
+  expect(h.searches).toHaveLength(1)
+  expect(h.saved.get("hourly")).toBeEmpty()
+  expect(h.state.autoEnabled).toBe(false)
+  expect(h.files.get("/one")).toBe("")
+})
+
+test("a switch to manual review between searches stops the remaining paid requests", async () => {
+  const h = await host("")
+  h.editors.name.SetText("Research")
+  h.editors.queries.SetText("first\nsecond")
+  await h.env.createList()
+  const manual = await manualSample()
+  h.results = () => {
+    h.files.set("/one", manual)
+    return { output: { data: [] } }
+  }
+  await h.env.tick()
+  expect(h.searches).toHaveLength(1)
+  expect(h.files.get("/one")).toBe(manual)
 })
 
 test("UTF-16 selection, punctuation, and WAV encoding", () => {
@@ -634,20 +907,19 @@ test("a delayed final transcript cannot land in a new workspace", async () => {
   expect([...h.files.values()]).toEqual([sample(), sample()])
 })
 
-test("sharing feedback is a separate, confirmed drafting request", async () => {
+test("editing notes or discarding a confirmation does not share examples", async () => {
   const h = await host()
   h.env.field("notes")
   h.editors.notes.Insert("Ask about the model they tried")
   await h.tick()
+  h.env.field("reply")
+  h.confirm = async () => false
+  await h.env.decide("approve")
   expect(h.requests).toHaveLength(0)
-  await h.env.toChat("feedback")
-  expect(h.dialogs[0].confirmLabel).toBe("Share edits with chat")
-  expect(h.requests[0].body.text).toContain("Drafting only. Do not send")
-  expect(h.requests[0].body.description).toBe("Outbox edits shared with prose-1")
-  expect(h.requests[0].body.delivery).toBe("queue")
-  expect(h.requests[0].body.text).toContain("Ask about the model they tried")
+  expect(h.drafts).toHaveLength(0)
   expect(h.disk().items[0].status).toBe("pending")
-  expect(h.disk().items[0].handoffId).toBeUndefined()
+  expect(h.disk().items[0].send).toBeUndefined()
+  expect(h.state.sender?.sentRepliesCount).toBe(0)
 })
 
 test("native capture uses the selected input and only writes the final words to the intended field", async () => {
@@ -749,19 +1021,47 @@ test("the example needs no sender and copies only the current edited reply", asy
   expect(h.requests).toHaveLength(0)
 })
 
-test("manual drafts never post to a pinned session or share notes", async () => {
+test("manual drafts remain local after signing in", async () => {
   const h = await host(await manualSample())
-  const q = h.state.queue!
-  expect(approve(q, q.items[0], "reply")).toBe(false)
-  expect(approved(q)).toEqual([])
+  expect(h.env.canSend()).toBe(false)
   await h.env.decide("approve")
   h.env.field("notes")
   h.editors.notes.Insert("Personal note")
   h.env.copyDraft()
-  await h.env.toChat("feedback")
+  await h.env.draft()
   expect(h.copied).toHaveLength(0)
+  expect(h.drafts).toHaveLength(0)
   expect(h.requests).toHaveLength(0)
   expect(h.dialogs).toHaveLength(0)
+})
+
+test("manual review blocks previously scheduled and explicit metered searches, even on a file change", async () => {
+  for (const change of ["before", "after", "during"]) {
+    const h = await host("")
+    const local = await manualSample()
+    h.editors.name.SetText("Research")
+    h.editors.queries.SetText("test")
+    h.env.toggleCadence()
+    await h.env.createList()
+    expect(h.state.autoEnabled).toBe(true)
+    const lists = h.lists
+    if (change === "during") h.results = () => {
+      h.files.set("/one", local)
+      return { output: { data: [] } }
+    }
+    else h.files.set("/one", local)
+    if (change === "before") await h.env.reload()
+    await h.tick()
+    await h.env.reload()
+    await h.env.tick()
+    await h.env.toggleAuto()
+    await h.env.createList()
+    expect(h.state.autoEnabled).toBe(false)
+    expect(h.searches).toHaveLength(change === "during" ? 1 : 0)
+    expect(h.files.get("/one")).toBe(local)
+    expect(h.lists).toBe(lists)
+    expect(h.requests).toBeEmpty()
+  }
 })
 
 test("manual copying respects opt-in, validation, and skipped drafts", async () => {

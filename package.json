@@ -1,7 +1,7 @@
 {
   "name": "smore-x",
-  "version": "0.6.0",
-  "description": "Review X drafts with /smore-x in OpenCode Desktop. Sending requires a S’more account with X connected",
+  "version": "0.7.0",
+  "description": "Build X lists, write replies and review each send in OpenCode Desktop with /smore-x",
   "type": "module",
   "scripts": {
     "test": "bun test",

@@ -74,9 +74,6 @@ async function run() {
       title: "Unrelated tab", location: { directory: work }, model: { id: "chat", providerID: "fixture" },
       permissions: [{ action: "*", resource: "*", effect: "deny" }],
     })
-    await Bun.write(join(work, ".opencode/outreach-session.json"), JSON.stringify({
-      directory: work, id: session.id, serverId: "local", createdAt: session.time.created,
-    }))
     const installed = Bun.spawnSync(["sh", join(import.meta.dir, "../install.sh")], { env, cwd: work })
     assert.equal(installed.exitCode, 0)
     const script = join(root, "events.json")
@@ -99,40 +96,36 @@ async function run() {
     await Bun.write(queue, await Bun.file(join(import.meta.dir, "../examples/outreach-queue.json")).text())
     const manual = await launch(open, 5)
     assert(manual.some((e: any) => e.key === "copy-draft"))
-    assert(!manual.some((e: any) => e.key === "approve" || e.key === "change-pin"))
+    assert(!manual.some((e: any) => e.key === "approve"))
+    assert(manual.some((e: any) => e.text?.includes("Sign in to S’more")))
     assert.deepEqual(inputs, [])
     console.log("Manual outbox loaded with no chat requests")
 
     await Bun.write(queue, JSON.stringify({ channel: "x", model: "prose-1", campaign: "Test", sender, items }))
     const edited = "Edited fixture ✨"
-    await launch([
+    const review = await launch([
       { t: 3.4, type: "tap", key: "reply-test_one" },
       { t: 3.6, type: "key", name: "a", cmd: true },
       { t: 3.8, type: "paste", text: edited },
-      { t: 5.1, type: "tap", key: "approve" },
-      { t: 5.9, type: "tap", key: "plugin-prompt-confirm" },
+      { t: 5.1, type: "tap", key: "copy-draft" },
     ], 9)
     const [firstItem, second] = (await Bun.file(queue).json()).items
     assert.equal(firstItem.replyText, edited)
-    assert.equal(firstItem.status, "queued")
+    assert.equal(firstItem.status, "pending")
+    assert.equal(firstItem.send, undefined)
+    assert.equal(firstItem.handoffId, undefined)
     assert.equal(second.status, "pending")
-    const history = await api(`session/${session.id}/message`)
+    assert(review.some((e: any) => e.key === "copy-draft"))
+    assert(!review.some((e: any) => e.key === "approve"))
+    assert.deepEqual(await api(`session/${session.id}/message`), [])
+    assert.deepEqual(await api(`session/${session.id}/inbox`), [])
     assert.deepEqual(await api(`session/${other.id}/message`), [])
     assert.deepEqual(await api(`session/${other.id}/inbox`), [])
-    const incoming = history.filter((x: any) => x.type === "user" || x.type === "synthetic")
-    assert.equal(incoming.length, 1)
-    const [notice] = incoming
-    assert.equal(notice.type, "synthetic")
-    assert.equal(notice.id, firstItem.handoffId)
-    assert.equal(notice.description, "Approved X reply to @test_one")
-    assert.deepEqual(JSON.parse(notice.text.split("\n\n").at(-1)), { sender, items: [{
-      id: "test_one", handle: "@test_one", postUrl: items[0].postUrl, mode: "reply", replyText: edited,
-    }] })
-    assert(inputs.some(text => text.includes(notice.text)), "Agent did not receive the instructions")
-    const ui = (await Bun.file(tree).json()).elements.map((e: any) => e.text).join("\n")
-    assert(ui.includes("Pinned: Outbox smoke test") && ui.includes("Approval posted to") && !ui.includes("Test acknowledgment only"))
-    assert(!ui.includes("can_send") && !ui.includes(edited) && !ui.includes(firstItem.handoffId))
-    console.log("Desktop passed: saved edit, single approval to pinned session, unrelated tab untouched, receipt and next draft")
+    assert.deepEqual(inputs, [])
+    const ui = review.map((e: any) => e.text).join("\n")
+    assert(ui.includes("Reply copied") && ui.includes("Sign in to S’more"))
+    assert(!ui.includes("can_send") && !ui.includes("Test acknowledgment only"))
+    console.log("Desktop passed: local review, saved edit, no access to either chat and no submission")
   } finally {
     server.kill()
     await server.exited

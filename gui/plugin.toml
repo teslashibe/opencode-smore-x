@@ -1,11 +1,11 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "smore-x"
 name = "S’more X"
-version = "0.6.0"
+version = "0.7.0"
 contract = "1.22"
 entry = "init.ts"
-description = "Review X drafts with /smore-x in OpenCode Desktop. Sending requires a S’more account with X connected"
-capabilities = ["server-write", "workspace-write", "microphone"]
+description = "Build X lists, write replies and review each send in OpenCode Desktop with /smore-x"
+capabilities = ["workspace-write", "microphone", "server-rpc", "network", "secrets", "process"]
 
 [[stores]]
 name = "view-state"
@@ -13,3 +13,11 @@ scope = "session"
 
 [[stores]]
 name = "microphone"
+
+[[stores]]
+name = "settings"
+scope = "global"
+
+[[stores]]
+name = "hourly"
+scope = "global"
