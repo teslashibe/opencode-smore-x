@@ -44,7 +44,9 @@ The plugin saves lists in `.opencode/outreach-lists.json` and combines their mat
 
 Open the header gear to change the hourly default for new lists, the maximum posts per tick (1–100), learning and the number of confirmed replies needed for personalization (minimum 1, default 100).
 
-Learning starts enabled. **Send & learn** allows S’more to save the final public reply, verified post, thread context and notes after delivery. Unsent drafts, uncertain messages and DMs never count. Turn learning off to send without adding an example. This also turns off personalized drafting.
+Learning starts enabled. **Send & learn** opens a five-minute review in your browser. Check the workspace, sender, target post, reply, thread and notes. Choose **Allow send & learning** to authorize this one reply. Keep the panel open until it shows a delivery status. Cancel in the browser or panel to keep editing without sending.
+
+After delivery, S’more saves the final public reply, verified post, thread context and notes. Only the reply text is used to personalize drafts. Unsent drafts, uncertain messages and DMs never count. Turn learning off to send without adding an example. This also turns off personalized drafting.
 
 Once the selected sender reaches the threshold, choose **Draft with prose-1** on an empty reply and enter a point to include. This uses S’more credits. Check the suggestion before sending. Drafting never sends anything.
 

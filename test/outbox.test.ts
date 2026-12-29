@@ -88,6 +88,7 @@ async function host(raw = sample(), live = false, signedIn = true, saved = new M
     files: new Map([["/one", raw], ["/two", sample()]]),
     copied: [] as string[], dialogs: [] as any[], requests: [] as any[], calls: [] as any[], selfCancellations: 0,
     confirm: async () => true, fileChanged: signal(), accountChanged: signal(), binding: signedIn ? "account" : "", senders: [{ ...sender }],
+    approvals: [] as any[], reviewReply: async () => "11111111-2222-4333-8444-555555555555",
     searches: [] as any[], results: { output: { data: [] } } as any, drafts: [] as any[], fact: "One detail",
     draftResult: { draft_id: "draft", platform: "x", type: "reply", state: "ready",
       options: [{ body: "A draft to review.", facts: { local_check: "pass" } }] } as any,
@@ -197,6 +198,11 @@ async function host(raw = sample(), live = false, signedIn = true, saved = new M
       h.searches.push({ query, limit, cursor })
       if (typeof h.results === "function") return h.results()
       return h.results
+    },
+    async reviewReply(account: string, body: object, valid: () => boolean) {
+      if (!valid() || account !== h.binding) throw new Error("Cancelled")
+      h.approvals.push(structuredClone(body))
+      return h.reviewReply()
     },
     async submit(account: string, body: any, valid: () => boolean | Promise<boolean>) {
       if (!await valid() || account !== h.binding) throw new SubmitRejected("Sign in again")
@@ -347,7 +353,11 @@ test("confirming one exact public reply saves a key before POST and counts only 
   expect(body.connection_id).toBe("c")
   expect(body.rows).toEqual([{ action: "reply", row_id: "1", handle: "one", reply_url: "https://x.com/one/status/1", message: "Reply one ✨" }])
   expect(body.voice_confirmation).toEqual({ row_id: "1", final_reply_text: "Reply one ✨", sender_user_id: "123",
-    confirmed: true, learn: true, notes: "My note", thread_context: "" })
+    confirmed: true, learn: true, notes: "My note", thread_context: "", approval_id: "11111111-2222-4333-8444-555555555555" })
+  expect(h.approvals).toHaveLength(1)
+  expect(h.approvals[0].voice_confirmation.approval_id).toBeUndefined()
+  expect({ ...h.approvals[0], voice_confirmation: { ...h.approvals[0].voice_confirmation, approval_id: body.voice_confirmation.approval_id } }).toEqual(body)
+  expect(JSON.stringify(reserved)).not.toContain(body.voice_confirmation.approval_id)
   expect(JSON.stringify(body)).not.toContain("Private")
   expect(reserved.items[0]).toMatchObject({ send: { key: body.idempotency_key, mode: "reply" }, status: "checking" })
   expect(h.reads).toEqual([`key:123:${body.idempotency_key}`])
@@ -370,6 +380,30 @@ test("confirming one exact public reply saves a key before POST and counts only 
   expect(h.requests).toHaveLength(2)
   expect(h.requests[1].body.idempotency_key).not.toBe(body.idempotency_key)
   expect(JSON.stringify(h.requests[1].body)).not.toContain("Reply one")
+})
+
+test("a missing or cancelled browser decision or an edit during approval keeps the reply pending", async () => {
+  for (const reason of ["expired", "panel", "dismissed", "disk", "settings", "account", "route"]) {
+    const h = await host()
+    h.reviewReply = async () => {
+      expect(h.disk().items[0].send).toBeUndefined()
+      expect(h.state.receipt?.text).toContain("browser")
+      if (reason === "expired") throw new Error("Expired")
+      if (reason === "panel") h.state.receipt!.cancelReview!()
+      if (reason === "dismissed") h.panel.onClose()
+      if (reason === "disk") h.change(q => q.items[0].notes = "Changed")
+      if (reason === "settings") h.saved.set("settings", { ...h.state.settings, learning: false })
+      if (reason === "account") h.binding = "other"
+      if (reason === "route") h.route("/one")
+      return "11111111-2222-4333-8444-555555555555"
+    }
+    await h.env.decide("approve")
+    expect(h.approvals).toHaveLength(1)
+    expect(h.requests).toBeEmpty()
+    expect(h.reads).toBeEmpty()
+    expect(h.disk().items[0].status).toBe("pending")
+    expect(h.disk().items[0].send).toBeUndefined()
+  }
 })
 
 test("a completed autosave after typing or dictation leaves review usable", async () => {
@@ -573,6 +607,7 @@ test("DM needs a delivered reply, recorded opt-in and separate confirmation; it 
   expect(h.requests[1].body.rows).toEqual([{ action: "dm", message: "Private one", row_id: "1", handle: "one" }])
   expect(h.requests[1].body.reviewed_sender).toEqual({ x_user_id: "123", handle: "from" })
   expect(h.requests[1].body.voice_confirmation).toBeUndefined()
+  expect(h.approvals).toHaveLength(1)
   expect(h.disk().items[0]).toMatchObject({ status: "sent", dmStatus: "sent", replyUrl: "https://x.com/i/web/status/8976" })
   expect(h.disk().items[0].previousHandoffs[0].id).toBe(h.requests[0].body.idempotency_key)
 })
@@ -614,6 +649,7 @@ test("settings persist, validate whole numbers and turn off learning without dis
   await next.env.decide("approve")
   expect(next.dialogs[0].confirmLabel).toBe("Send now")
   expect(next.requests[0].body).not.toHaveProperty("voice_confirmation")
+  expect(next.approvals).toBeEmpty()
   expect(JSON.stringify(next.requests[0].body)).not.toContain("Private")
 })
 
