@@ -1,5 +1,3 @@
-// Opt-in macOS integration test. Exercise Desktop's task cancellation, real
-// workspace writes and session admission. The only model is a local recorder.
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -79,14 +77,13 @@ async function run() {
     await Bun.write(join(work, ".opencode/outreach-session.json"), JSON.stringify({
       directory: work, id: session.id, serverId: "local", createdAt: session.time.created,
     }))
-    // Use a clean install and the actual plugin, including OpenCode's trust flow.
     const installed = Bun.spawnSync(["sh", join(import.meta.dir, "../install.sh")], { env, cwd: work })
     assert.equal(installed.exitCode, 0)
     const script = join(root, "events.json")
     const tree = join(root, "tree.json")
     const open = [
       { t: 1.6, type: "paste", text: "/smore-x" },
-      { t: 2.3, type: "tap", key: "command-builtin.smore-outreach.open" },
+      { t: 2.3, type: "tap", key: "command-builtin.smore-x.open" },
     ]
     const launch = async (events: object[], seconds: number) => {
       await Bun.write(script, JSON.stringify(events))
@@ -109,7 +106,6 @@ async function run() {
     await Bun.write(queue, JSON.stringify({ channel: "x", model: "prose-1", campaign: "Test", sender, items }))
     const edited = "Edited fixture ✨"
     await launch([
-      // Desktop restores the open Outbox for the same workspace on relaunch.
       { t: 3.4, type: "tap", key: "reply-test_one" },
       { t: 3.6, type: "key", name: "a", cmd: true },
       { t: 3.8, type: "paste", text: edited },

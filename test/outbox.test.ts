@@ -60,7 +60,6 @@ function editor() {
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
-// No real server, microphone, file or composer is reachable from this host.
 async function host(raw = sample(), live = false) {
   const timers = new Set<Function>()
   let activeTimer: Function | undefined
@@ -68,7 +67,6 @@ async function host(raw = sample(), live = false) {
     delay(_sec: number, fn: Function) {
       timers.add(fn)
       return { cancel() {
-        // Desktop also cancels pending host requests owned by the task.
         if (activeTimer === fn) h.selfCancellations++
         timers.delete(fn)
       } }
@@ -326,7 +324,7 @@ test("one exact message per confirmation, reserved before POST, never a DM or an
   const { method, url, body, opts, reserved } = h.requests[0]
   expect([method, url, opts]).toEqual(["POST", "/api/session/ses_1/synthetic", { server: "local", directory: "/one", timeout: 10 }])
   expect(body).toMatchObject({ delivery: "steer", resume: true, description: "Approved X reply to @one",
-    metadata: { source: "smore-outreach", kind: "reply" } })
+    metadata: { source: "smore-x", kind: "reply" } })
   expect(body.description).not.toContain("Reply one")
   expect(body.text).toContain(body.id)
   expect(body.text).toContain("can_send")

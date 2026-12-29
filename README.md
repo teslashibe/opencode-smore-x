@@ -11,12 +11,12 @@ You can [try the Outbox locally](#try-the-outbox-locally) without signing in to 
 Tested with OpenCode Desktop 2.6.6 on Apple Silicon. This plugin adds a desktop panel. The terminal client alone does not display it.
 
 ```sh
-git clone https://github.com/teslashibe/opencode-smore-x.git
-cd opencode-smore-x
+git clone https://github.com/teslashibe/smore-x.git
+cd smore-x
 sh install.sh
 ```
 
-Keep the checkout where you installed it. The script links its `gui` folder to `~/.config/opencode/plugins/smore-outreach` or uses `OPENCODE_CONFIG_DIR` if set. It leaves existing installations alone. The internal ID stays `smore-outreach` for compatibility. No dependency install is needed to use the plugin.
+Keep the checkout where you installed it. The script links its `gui` folder to `~/.config/opencode/plugins/smore-x` or uses `OPENCODE_CONFIG_DIR` if set. It removes the previous `smore-outreach` link only if it points to this checkout. Other installations stay in place. No dependency install is needed to use the plugin.
 
 Restart OpenCode Desktop and review the **S’more X** permission prompt. OpenCode asks for workspace writes to save drafts, server writes to pass approvals to your pinned session, and microphone access for dictation. Enable the plugin if you trust it. You can type without using the microphone.
 
@@ -63,7 +63,7 @@ Use **Dictate** or **Command+Option+M** to edit the selected field by voice. Dic
 
 ## Update or remove
 
-To update, run `git pull --ff-only` in the checkout and restart OpenCode Desktop.
+To update, run `git pull --ff-only` and `sh install.sh` in the checkout. Reload S’more X in **Settings → Extensions → Plugins**. The command `/smore-x` and shortcut **Option+Shift+O** stay the same.
 
 Run `sh install.sh --uninstall` before moving or deleting the checkout. It removes only the link pointing to this copy. Your workspace files stay in place.
 
