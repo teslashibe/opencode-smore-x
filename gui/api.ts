@@ -13,7 +13,7 @@ const receiptKey = /^key:[1-9]\d{0,29}:[a-zA-Z0-9_.:-]{8,128}$/
 const signInAgain = "Sign in to S’more again."
 const unavailable = "S’more couldn’t complete the request."
 const submitPath = "/api/v1/x/outreach?action=submit"
-const reviews = "/oauth/x-reply-reviews"
+const reviews = "/api/connect/x-replies"
 
 export class SubmitRejected extends Error {}
 
@@ -467,11 +467,12 @@ export function createAPI(ctx: WindowContext, requireCamp = false) {
       const active = () => start === generation.Get() && Date.now() < deadline && stillValid()
       const { review_id: id } = await request(binding, reviews, body, active) as { review_id?: unknown }
       if (typeof id !== "string" || !uuid.test(id) || !active()) throw new Error(unavailable)
-      ctx.GetService("System").OpenExternal(issuer + "/api/connect/x-replies/" + id)
+      const path = reviews + "/" + id
+      ctx.GetService("System").OpenExternal(issuer + path)
       for (let i = 0; i < 150 && active(); i++) {
         await task.wait(2)
         if (!active()) break
-        const status = await request(binding, reviews + "/" + id, undefined, active) as { review_id?: unknown; approved?: unknown }
+        const status = await request(binding, path + "/status", undefined, active) as { review_id?: unknown; approved?: unknown }
         if (status.review_id !== id || !active()) break
         if (status.approved === true) return id
         if (status.approved !== false) break

@@ -334,7 +334,8 @@ test("reply approval opens only the browser review URL and waits for the matchin
   const { h, api } = apiFixture()
   const binding = await api.signIn()
   const body = { voice_confirmation: { notes: "Private details" } }
-  const path = apiOrigin + "/oauth/x-reply-reviews"
+  const path = apiOrigin + "/api/connect/x-replies"
+  const status = path + "/" + apiID + "/status"
   let polls = 0
   h.answer = req => {
     if (req.method === "POST") return apiOK({ review_id: apiID })
@@ -346,7 +347,7 @@ test("reply approval opens only the browser review URL and waits for the matchin
     expect(await api.reviewReply(binding, body, () => true)).toBe(apiID)
     expect(h.opened.slice(2)).toEqual([apiOrigin + "/api/connect/x-replies/" + apiID])
     expect(h.calls.slice(3).map(r => [r.method, r.url, r.json])).toEqual([
-      ["POST", path, body], ["GET", path + "/" + apiID, undefined], ["GET", path + "/" + apiID, undefined],
+      ["POST", path, body], ["GET", status, undefined], ["GET", status, undefined],
     ])
     for (const req of h.calls.slice(3)) expect(req.headers?.authorization).toBe("Bearer " + apiNonce("access2"))
     expect(h.stored).not.toContain("Private details")
@@ -373,7 +374,7 @@ test("malformed, mismatched, expired and cancelled reviews cannot grant approval
       await expect(api.reviewReply(binding, {}, () => active)).rejects.toThrow()
       expect(h.opened.length).toBe(outcome === "malformed" ? 2 : 3)
       expect(h.calls.slice(3).filter(req => req.method === "POST")).toHaveLength(1)
-      expect(h.calls.slice(3).every(req => req.url.startsWith(apiOrigin + "/oauth/x-reply-reviews"))).toBe(true)
+      expect(h.calls.slice(3).every(req => req.url.startsWith(apiOrigin + "/api/connect/x-replies"))).toBe(true)
       if (outcome === "timeout") expect(h.calls.slice(4)).toHaveLength(150)
     }
   } finally { globalThis.task = prior }
