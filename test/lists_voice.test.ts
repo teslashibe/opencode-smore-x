@@ -277,6 +277,7 @@ function apiFixture() {
       RandomId: () => apiID,
       OpenExternal(url: string) {
         const i = h.opened.push(url)
+        if (url.startsWith(apiOrigin + "/api/connect/x-replies/")) return
         const proof = { iss: apiOrigin, state: start(i).state, code: apiNonce("code" + i), verifier: apiNonce("verifier" + i) }
         output("stdout", line({ ...proof, ...h.proof(i) }) + (i === 1 ? line(start(2)) : ""))
       },
@@ -327,6 +328,56 @@ test("one public client pairs independent PKCE approvals and restores only the o
   await api.signOut()
   expect(await reopen().session()).toBe("")
   expect(h.stored).toBeNull()
+})
+
+test("reply approval opens only the browser review URL and waits for the matching decision", async () => {
+  const { h, api } = apiFixture()
+  const binding = await api.signIn()
+  const body = { voice_confirmation: { notes: "Private details" } }
+  const path = apiOrigin + "/api/connect/x-replies"
+  const status = path + "/" + apiID + "/status"
+  let polls = 0
+  h.answer = req => {
+    if (req.method === "POST") return apiOK({ review_id: apiID })
+    return apiOK({ review_id: apiID, approved: ++polls === 2 })
+  }
+  const prior = globalThis.task
+  try {
+    globalThis.task = { wait: async () => {} } as any
+    expect(await api.reviewReply(binding, body, () => true)).toBe(apiID)
+    expect(h.opened.slice(2)).toEqual([apiOrigin + "/api/connect/x-replies/" + apiID])
+    expect(h.calls.slice(3).map(r => [r.method, r.url, r.json])).toEqual([
+      ["POST", path, body], ["GET", status, undefined], ["GET", status, undefined],
+    ])
+    for (const req of h.calls.slice(3)) expect(req.headers?.authorization).toBe("Bearer " + apiNonce("access2"))
+    expect(h.stored).not.toContain("Private details")
+  } finally { globalThis.task = prior }
+})
+
+test("malformed, mismatched, expired and cancelled reviews cannot grant approval or submit", async () => {
+  const prior = globalThis.task
+  try {
+    for (const outcome of ["malformed", "mismatch", "cancel", "denied", "timeout", "wrong type", "account"]) {
+      const { h, api } = apiFixture()
+      const binding = await api.signIn()
+      let active = true
+      globalThis.task = { wait: async () => {
+        if (outcome === "cancel") active = false
+        if (outcome === "account") api.cancel()
+      } } as any
+      h.answer = req => {
+        if (req.method === "POST") return apiOK({ review_id: outcome === "malformed" ? "../another" : apiID })
+        if (outcome === "denied") return { status: 404, ok: false }
+        return apiOK({ review_id: outcome === "mismatch" ? apiID.replace("1111", "2222") : apiID,
+          approved: outcome === "wrong type" ? "true" : outcome !== "timeout" })
+      }
+      await expect(api.reviewReply(binding, {}, () => active)).rejects.toThrow()
+      expect(h.opened.length).toBe(outcome === "malformed" ? 2 : 3)
+      expect(h.calls.slice(3).filter(req => req.method === "POST")).toHaveLength(1)
+      expect(h.calls.slice(3).every(req => req.url.startsWith(apiOrigin + "/api/connect/x-replies"))).toBe(true)
+      if (outcome === "timeout") expect(h.calls.slice(4)).toHaveLength(150)
+    }
+  } finally { globalThis.task = prior }
 })
 
 test("mismatched grants, invalid callbacks and unavailable keychains leave no usable session", async () => {
