@@ -43,7 +43,7 @@ function checkedList(value: unknown): XList {
   if (cadence !== "off" && cadence !== "hourly") throw new Error("Choose Off or Hourly for this list")
   if (lastTickedAt !== undefined && (typeof lastTickedAt !== "string" || !Number.isFinite(timestamp(lastTickedAt))))
     throw new Error("Check the last tick time for this list")
-  return { id, name, queries: [...queries], cadence, ...(lastTickedAt ? { lastTickedAt } : {}) }
+  return { id, name, queries: [...queries], cadence, ...(typeof lastTickedAt === "string" ? { lastTickedAt } : {}) }
 }
 
 export function makeList(id: string, name: string, queries: string, cadence: XList["cadence"]): XList {

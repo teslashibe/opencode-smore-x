@@ -132,7 +132,7 @@ type Grant = {
   expires: number
 }
 type Pair = Record<Audience, Grant> & { hint: string }
-type CampAccount = { hint: string; openSignIn(): void }
+type CampAccount = { hint(): string; openSignIn(): void }
 const campHint = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[0-9a-f]{64}$/
 
 function validate(grant: Grant, audience: Audience) {
@@ -213,10 +213,13 @@ export function createAPI(ctx: WindowContext, requireCamp = false) {
   }
 
   function accountHint() {
-    const account = camp.Get()
-    if (!account && !usesCamp) return ""
-    usesCamp = true
-    return account && typeof account.hint === "string" && campHint.test(account.hint) ? account.hint : null
+    try {
+      const account = camp.Get()
+      if (!account && !usesCamp) return ""
+      usesCamp = true
+      const hint = account?.hint()
+      return typeof hint === "string" && campHint.test(hint) ? hint : null
+    } catch { return null }
   }
 
   function keychain() {

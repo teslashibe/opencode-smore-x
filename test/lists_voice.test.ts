@@ -229,7 +229,7 @@ function apiFixture() {
     children: [] as ProcessSpec[], opened: [] as string[], calls: [] as HttpRequest[], forms: [] as Record<string, string>[],
     proof: (_step: number): object => ({}), token: (_step: number): object => ({}),
     answer: (_request: HttpRequest): unknown => apiOK({ items: [] }),
-    camp: null as null | { hint: string; openSignIn(): void },
+    camp: null as null | { hint(): string; openSignIn(): void },
   }
   const start = (i: number) => ({ port: 49152, state: apiNonce("state" + i), challenge: apiNonce("challenge" + i) })
   const line = (value: object) => JSON.stringify(value) + "\r\n"
@@ -421,11 +421,11 @@ test("Camp sign-in and both browser approvals must agree on the active account a
   for (const step of [1, 2, 3]) {
     const { h, api, reopen } = apiFixture()
     let opened = 0
-    h.camp = { hint: "", openSignIn: () => { opened++ } }
+    h.camp = { hint: () => "", openSignIn: () => { opened++ } }
     expect(await api.signIn()).toBe("")
     expect(opened).toBe(1)
     expect(h.calls).toBeEmpty()
-    h.camp.hint = hint
+    h.camp.hint = () => hint
     h.token = i => ({ smore_account_matched: i !== step, expires_in: 1 })
     if (step === 3) {
       await api.signIn()
@@ -438,16 +438,19 @@ test("Camp sign-in and both browser approvals must agree on the active account a
 
 test("Camp sign-out or switching the workspace during review prevents submission and credit use", async () => {
   const { h, api, reopen } = apiFixture()
-  h.camp = { hint: apiID + "." + "a".repeat(64), openSignIn() {} }
+  h.camp = { hint: () => apiID + "." + "a".repeat(64), openSignIn() {} }
   h.token = () => ({ smore_account_matched: true })
   const binding = await api.signIn()
   expect(await reopen().session()).toBe(binding)
   await expect(api.submit(binding, {}, async () => {
-    h.camp!.hint = apiID + "." + "c".repeat(64)
+    h.camp!.hint = () => apiID + "." + "c".repeat(64)
     return true
   })).rejects.toBeInstanceOf(SubmitRejected)
   expect(await api.session()).toBe("")
   await expect(api.search(binding, "query", 10)).rejects.toThrow()
+  h.camp.hint = () => { throw Error("Contract changed") }
+  expect(await api.session()).toBe("")
+  await expect(api.submit(binding, {}, () => true)).rejects.toBeInstanceOf(SubmitRejected)
   h.camp = null
   expect(await api.session()).toBe("")
   expect(await reopen().session()).toBe("")
